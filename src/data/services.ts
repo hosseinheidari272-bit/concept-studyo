@@ -1,4 +1,4 @@
-import { ServiceItem } from '../types';
+import type { ServiceItem } from '../types/index.ts';
 
 export const studioServices: ServiceItem[] = [
   {

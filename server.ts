@@ -3,10 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { createServer as createViteServer } from 'vite';
-import { storage, ChatAttachmentRecord } from './server/storage.ts';
+import { storage, ChatAttachmentRecord, ChatCodeWidgetRecord } from './server/storage.ts';
 import { hashPassword, verifyPassword, validateRegistration, generateTrackingCode } from './server/authUtils.ts';
 import { classifyAttachmentMime } from './src/utils/chatMediaUtils.ts';
 import { validateIranianMobileDetailed, normalizeIranianPhone } from './src/utils/phoneUtils.ts';
+import { sanitizeAndValidateCodeWidget, canUserSendCodeWidget } from './src/utils/codeWidgetUtils.ts';
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
@@ -181,6 +182,7 @@ app.post('/api/auth/register', (req: Request, res: Response) => {
       role: newUser.role,
       coins: verifiedCoins,
       coinEnabled: Boolean(newUser.coinEnabled),
+      codeWidgetEnabled: Boolean(newUser.codeWidgetEnabled),
     },
   });
 });
@@ -232,6 +234,7 @@ app.post('/api/auth/login', (req: Request, res: Response) => {
       role: user.role,
       coins: verifiedCoins,
       coinEnabled: Boolean(user.coinEnabled),
+      codeWidgetEnabled: Boolean(user.codeWidgetEnabled),
     },
   });
 });
@@ -259,6 +262,7 @@ app.get('/api/auth/me', (req: Request, res: Response) => {
       role: session.role,
       coins: verifiedCoins,
       coinEnabled: Boolean(userRec?.coinEnabled),
+      codeWidgetEnabled: Boolean(userRec?.codeWidgetEnabled),
     },
   });
 });
@@ -1208,7 +1212,7 @@ app.get('/api/admin/users', adminMiddleware, (_req: Request, res: Response) => {
 // تغییر وضعیت دسترسی کوین برای یک کاربر انتخابی توسط ادمین (تکی)
 app.patch('/api/admin/users/:id/coin-access', adminMiddleware, (req: Request, res: Response) => {
   const { id } = req.params;
-  const enabled = Boolean(req.body.enabled);
+  const enabled = Boolean(req.body.enabled ?? req.body.coinEnabled);
   const result = storage.setUserCoinAccess(id, enabled);
   if (!result.success) {
     return res.status(400).json({ error: result.error || 'کاربر مورد نظر یافت نشد' });
@@ -1217,6 +1221,22 @@ app.patch('/api/admin/users/:id/coin-access', adminMiddleware, (req: Request, re
     message: enabled
       ? 'سامانه کوین برای این کاربر با موفقیت فعال شد'
       : 'سامانه کوین برای این کاربر غیرفعال شد',
+    user: result.user,
+  });
+});
+
+// تغییر وضعیت دسترسی ارسال کد و خروجی تعاملی در چت برای کاربر توسط ادمین
+app.patch('/api/admin/users/:id/code-access', adminMiddleware, (req: Request, res: Response) => {
+  const { id } = req.params;
+  const enabled = Boolean(req.body.enabled ?? req.body.codeWidgetEnabled);
+  const result = storage.setUserCodeAccess(id, enabled);
+  if (!result.success) {
+    return res.status(400).json({ error: result.error || 'کاربر مورد نظر یافت نشد' });
+  }
+  return res.json({
+    message: enabled
+      ? 'امکان ارسال خروجی کد در چت برای این کاربر فعال شد'
+      : 'امکان ارسال خروجی کد در چت برای این کاربر غیرفعال شد',
     user: result.user,
   });
 });
@@ -1472,20 +1492,17 @@ app.get('/api/chat/threads/:id', (req: Request, res: Response) => {
   return res.json({ thread: storage.getThreadById(id) });
 });
 
-// ۳. ایجاد گفت‌وگوی جدید (همراه با پشتیبانی از تصویر و ویدیو)
+// ۳. ایجاد گفت‌وگوی جدید (همراه با پشتیبانی از تصویر، ویدیو و ویجت خروجی زنده HTML/CSS/JS)
 app.post('/api/chat/threads', (req: Request, res: Response) => {
   const customerName = sanitizeText(req.body.customerName, 100);
   const customerContact = sanitizeText(req.body.customerContact, 100);
   const subject = sanitizeText(req.body.subject, 180);
   const orderId = req.body.orderId ? sanitizeText(req.body.orderId, 80) : undefined;
   const orderTitle = req.body.orderTitle ? sanitizeText(req.body.orderTitle, 150) : undefined;
-  const initialMessage = sanitizeText(req.body.initialMessage, 4000);
+  const initialMessage = sanitizeText(req.body.initialMessage || req.body.message, 4000);
   const userId = req.body.userId ? sanitizeText(req.body.userId, 80) : undefined;
   const attachments = sanitizeAttachments(req.body.attachments);
-
-  if (!initialMessage && attachments.length === 0) {
-    return res.status(400).json({ error: 'لطفاً متن پیام یا فایل تصویر/ویدیو را وارد کنید' });
-  }
+  const rawCodeWidget = req.body.codeWidget;
 
   const authHeader = req.headers.authorization;
   let senderRole: 'admin' | 'user' = 'user';
@@ -1493,6 +1510,7 @@ app.post('/api/chat/threads', (req: Request, res: Response) => {
   let boundUserId = userId;
   let finalCustomerName = customerName;
   let finalCustomerContact = customerContact;
+  let userCodeEnabled = false;
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const session = storage.getSession(authHeader.split(' ')[1]);
@@ -1507,15 +1525,43 @@ app.post('/api/chat/threads', (req: Request, res: Response) => {
         if (session.phone) {
           finalCustomerContact = session.phone;
         }
+        const userRec = storage.getUserById(session.userId);
+        userCodeEnabled = Boolean(userRec?.codeWidgetEnabled);
       }
     }
+  }
+
+  let validatedWidget: ChatCodeWidgetRecord | undefined = undefined;
+  if (rawCodeWidget && typeof rawCodeWidget === 'object') {
+    const allowed = canUserSendCodeWidget({
+      role: senderRole === 'admin' ? 'admin' : 'client',
+      userCodeWidgetEnabled: userCodeEnabled,
+    });
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'ارسال جدول و کد تعاملی برای حساب شما فعال نیست. مدیریت می‌تواند این قابلیت را برای شما فعال کند.',
+      });
+    }
+    const validation = sanitizeAndValidateCodeWidget(rawCodeWidget);
+    if (!validation.valid || !validation.widget) {
+      return res.status(400).json({ error: validation.error || 'کد ارسالی نامعتبر است' });
+    }
+    validatedWidget = validation.widget;
+  }
+
+  if (!initialMessage && attachments.length === 0 && !validatedWidget) {
+    return res.status(400).json({ error: 'لطفاً متن پیام، فایل پیوست یا خروجی تعاملی را وارد کنید' });
   }
 
   if (!finalCustomerName || !finalCustomerContact) {
     return res.status(400).json({ error: 'نام و شماره تماس برای ثبت گفت‌وگو الزامی است' });
   }
 
-  const defaultText = initialMessage || getDefaultAttachmentMessageText(attachments);
+  const defaultText =
+    initialMessage ||
+    (validatedWidget
+      ? `📊 ${validatedWidget.title || 'خروجی تعاملی استودیو'}`
+      : getDefaultAttachmentMessageText(attachments));
 
   const thread = storage.createThread({
     userId: boundUserId,
@@ -1526,6 +1572,8 @@ app.post('/api/chat/threads', (req: Request, res: Response) => {
     orderTitle,
     initialMessage: defaultText,
     attachments,
+    codeWidget: validatedWidget,
+    allowUserCode: Boolean(req.body.allowUserCode && senderRole === 'admin'),
     senderRole,
     senderName,
   });
@@ -1536,15 +1584,12 @@ app.post('/api/chat/threads', (req: Request, res: Response) => {
   });
 });
 
-// ۴. ارسال پیام جدید (متن، تصویر یا ویدیو) در گفت‌وگوی جاری
+// ۴. ارسال پیام جدید (متن، تصویر، ویدیو یا خروجی تعاملی HTML/CSS/JS) در گفت‌وگوی جاری
 app.post('/api/chat/threads/:id/messages', (req: Request, res: Response) => {
   const { id } = req.params;
   const text = sanitizeText(req.body.text, 4000);
   const attachments = sanitizeAttachments(req.body.attachments);
-
-  if (!text && attachments.length === 0) {
-    return res.status(400).json({ error: 'متن پیام یا فایل پیوست الزامی است' });
-  }
+  const rawCodeWidget = req.body.codeWidget;
 
   const thread = storage.getThreadById(id);
   if (!thread) {
@@ -1554,6 +1599,7 @@ app.post('/api/chat/threads/:id/messages', (req: Request, res: Response) => {
   const authHeader = req.headers.authorization;
   let senderRole: 'admin' | 'user' = 'user';
   let senderName = thread.customerName;
+  let userCodeEnabled = false;
 
   if (authHeader && authHeader.startsWith('Bearer ')) {
     const session = storage.getSession(authHeader.split(' ')[1]);
@@ -1563,10 +1609,11 @@ app.post('/api/chat/threads/:id/messages', (req: Request, res: Response) => {
         senderName = 'مدیریت استودیو';
       } else {
         const userRec = storage.getUserById(session.userId);
+        userCodeEnabled = Boolean(userRec?.codeWidgetEnabled);
         const owns =
           thread.userId === session.userId ||
           (userRec?.phone && thread.customerContact.trim().toLowerCase() === userRec.phone.trim().toLowerCase()) ||
-          (sessionUserPhoneMatch(session.phone, thread.customerContact));
+          sessionUserPhoneMatch(session.phone, thread.customerContact);
         if (!owns) {
           return res.status(403).json({ error: 'شما مجاز به ارسال پیام در این گفت‌وگو نیستید' });
         }
@@ -1580,13 +1627,41 @@ app.post('/api/chat/threads/:id/messages', (req: Request, res: Response) => {
     }
   }
 
-  const finalText = text || getDefaultAttachmentMessageText(attachments);
+  let validatedWidget: ChatCodeWidgetRecord | undefined = undefined;
+  if (rawCodeWidget && typeof rawCodeWidget === 'object') {
+    const allowed = canUserSendCodeWidget({
+      role: senderRole === 'admin' ? 'admin' : 'client',
+      threadAllowUserCode: Boolean(thread.allowUserCode),
+      userCodeWidgetEnabled: userCodeEnabled,
+    });
+    if (!allowed) {
+      return res.status(403).json({
+        error: 'ارسال جدول و کد تعاملی برای شما در این گفت‌وگو غیرفعال است. مدیریت می‌تواند آن را برایتان باز کند.',
+      });
+    }
+    const validation = sanitizeAndValidateCodeWidget(rawCodeWidget);
+    if (!validation.valid || !validation.widget) {
+      return res.status(400).json({ error: validation.error || 'کد ارسالی نامعتبر است' });
+    }
+    validatedWidget = validation.widget;
+  }
+
+  if (!text && attachments.length === 0 && !validatedWidget) {
+    return res.status(400).json({ error: 'متن پیام، فایل پیوست یا خروجی تعاملی الزامی است' });
+  }
+
+  const finalText =
+    text ||
+    (validatedWidget
+      ? `📊 ${validatedWidget.title || 'خروجی تعاملی استودیو'}`
+      : getDefaultAttachmentMessageText(attachments));
 
   const updatedThread = storage.addMessageToThread(id, {
     senderRole,
     senderName,
     text: finalText,
     attachments,
+    codeWidget: validatedWidget,
   });
 
   return res.json({
@@ -1615,6 +1690,22 @@ app.patch('/api/chat/threads/:id/status', adminMiddleware, (req: Request, res: R
   }
 
   return res.json({ message: 'وضعیت گفت‌وگو تغییر یافت', thread: updated });
+});
+
+// ۵-ب. فعال یا غیرفعال‌سازی دستی ارسال کد تعاملی (HTML/CSS/JS) برای کاربر در یک گفت‌وگو توسط مدیریت
+app.patch('/api/chat/threads/:id/code-access', adminMiddleware, (req: Request, res: Response) => {
+  const { id } = req.params;
+  const allowUserCode = Boolean(req.body.allowUserCode ?? req.body.enabled);
+  const updated = storage.setThreadUserCodeAccess(id, allowUserCode);
+  if (!updated) {
+    return res.status(404).json({ error: 'گفت‌وگو یافت نشد' });
+  }
+  return res.json({
+    message: allowUserCode
+      ? 'امکان ارسال کد و جدول تعاملی برای کاربر در این گفت‌وگو فعال شد'
+      : 'امکان ارسال کد برای کاربر در این گفت‌وگو غیرفعال شد',
+    thread: updated,
+  });
 });
 
 // ۶. حذف گفت‌وگو توسط ادمین
@@ -1829,7 +1920,7 @@ app.delete('/api/admin/testimonials/:id', adminMiddleware, (req: Request, res: R
 async function startServer() {
   const distPath = path.resolve(process.cwd(), 'dist');
   const distIndex = path.join(distPath, 'index.html');
-  const isProd = process.env.NODE_ENV === 'production' && fs.existsSync(distIndex);
+  const isProd = process.env.NODE_ENV === 'production' || (process.env.NODE_ENV !== 'development' && fs.existsSync(distIndex));
 
   if (isProd) {
     // سرو فوق‌سریع فایل‌های استاتیک بیلدشده با کش طولانی‌مدت برای فونت‌ها و باندل‌ها در هاست‌های رایگان
@@ -1849,6 +1940,9 @@ async function startServer() {
     app.get('*', (req: Request, res: Response, next: NextFunction) => {
       if (req.path.startsWith('/api/') || req.path.startsWith('/uploads/')) {
         return next();
+      }
+      if (req.path.startsWith('/assets/') || req.path.startsWith('/fonts/')) {
+        return res.status(404).end();
       }
       return res.sendFile(distIndex);
     });

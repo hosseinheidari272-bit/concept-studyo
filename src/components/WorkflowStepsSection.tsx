@@ -105,10 +105,10 @@ export const WorkflowStepsSection: React.FC<WorkflowStepsSectionProps> = ({
           <ScrollReveal key={idx} delay={idx * 0.08} direction="up" distance={20}>
             <div
               data-cursor-interactive="true"
-              className={`interactive-card-lift relative z-10 h-full p-5 sm:p-6 rounded-2xl border flex flex-col justify-between backdrop-blur-xl group ${
+              className={`interactive-card-lift relative z-10 h-full p-5 sm:p-6 rounded-2xl border flex flex-col justify-between backdrop-blur-md group ${
                 isLight
-                  ? 'bg-white border-slate-200/95 hover:border-sky-400 shadow-[0_8px_25px_rgba(15,23,42,0.05)] hover:shadow-[0_16px_38px_rgba(2,132,199,0.14)]'
-                  : 'bg-[#090F1E]/95 border-slate-800/90 hover:border-cyan-400/50 shadow-[0_10px_30px_rgba(0,0,0,0.45)] hover:shadow-[0_18px_42px_rgba(0,229,255,0.14)]'
+                  ? 'bg-white/78 border-slate-200/90 hover:border-sky-400 shadow-[0_8px_25px_rgba(15,23,42,0.05)] hover:shadow-[0_16px_38px_rgba(2,132,199,0.14)]'
+                  : 'bg-[#090F1E]/72 border-slate-800/80 hover:border-cyan-400/50 shadow-[0_10px_30px_rgba(0,0,0,0.45)] hover:shadow-[0_18px_42px_rgba(0,229,255,0.14)]'
               }`}
             >
               <div>

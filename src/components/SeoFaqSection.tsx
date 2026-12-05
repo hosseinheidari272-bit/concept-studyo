@@ -50,10 +50,10 @@ export const SeoFaqSection: React.FC<SeoFaqSectionProps> = ({ onOpenChat }) => {
       className="mt-12 sm:mt-14 mb-6"
     >
       <div
-        className={`rounded-3xl p-5 sm:p-8 border transition-colors ${
+        className={`rounded-3xl p-5 sm:p-8 border backdrop-blur-md transition-colors ${
           isLight
-            ? 'bg-white border-slate-200/95 shadow-[0_12px_40px_rgba(15,23,42,0.06)]'
-            : 'bg-[#080D18]/95 border-slate-800/95 shadow-[0_15px_50px_rgba(0,0,0,0.5)]'
+            ? 'bg-white/78 border-slate-200/90 shadow-[0_12px_40px_rgba(15,23,42,0.06)]'
+            : 'bg-[#080D18]/72 border-slate-800/80 shadow-[0_15px_50px_rgba(0,0,0,0.5)]'
         }`}
       >
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6 pb-4 border-b border-slate-800/40">

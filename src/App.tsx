@@ -1,27 +1,49 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { TopBar } from './components/TopBar';
 import { PromoHeaderBanner } from './components/PromoHeaderBanner';
 import { HeroSection } from './components/HeroSection';
 import { StudioHighlights } from './components/StudioHighlights';
 import { ServicesSection } from './components/ServicesSection';
-import { OrderModal } from './components/OrderModal';
 import { AuthModal } from './components/AuthModal';
-import { AdminPanel } from './components/AdminPanel';
-import { UserPanelPage } from './components/UserPanelPage';
-import { UserChatModal } from './components/UserChatModal';
 import { Footer } from './components/Footer';
-import { SeoFaqSection } from './components/SeoFaqSection';
-import { ThreeHeroCanvas } from './components/ThreeHeroCanvas';
-import { TrustAndGuaranteesSection } from './components/TrustAndGuaranteesSection';
-import { ClientTestimonialsSection } from './components/ClientTestimonialsSection';
-import { WorkflowStepsSection } from './components/WorkflowStepsSection';
-import { QuickEstimatorSection } from './components/QuickEstimatorSection';
 import { CustomInteractiveCursor } from './components/CustomInteractiveCursor';
 import { ServiceItem, CoinSystemSettings, PromoBannerSettings } from './types';
 import { studioServices } from './data/services';
-import { AuthProvider } from './context/AuthContext';
+import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { apiFetch as fetch } from './utils/offlineApiBridge';
+import { lazyWithRetry } from './utils/lazyWithRetry';
+
+const ThreeHeroCanvas = lazyWithRetry(() =>
+  import('./components/ThreeHeroCanvas').then((m) => ({ default: m.ThreeHeroCanvas }))
+);
+const QuickEstimatorSection = lazyWithRetry(() =>
+  import('./components/QuickEstimatorSection').then((m) => ({ default: m.QuickEstimatorSection }))
+);
+const WorkflowStepsSection = lazyWithRetry(() =>
+  import('./components/WorkflowStepsSection').then((m) => ({ default: m.WorkflowStepsSection }))
+);
+const TrustAndGuaranteesSection = lazyWithRetry(() =>
+  import('./components/TrustAndGuaranteesSection').then((m) => ({ default: m.TrustAndGuaranteesSection }))
+);
+const ClientTestimonialsSection = lazyWithRetry(() =>
+  import('./components/ClientTestimonialsSection').then((m) => ({ default: m.ClientTestimonialsSection }))
+);
+const SeoFaqSection = lazyWithRetry(() =>
+  import('./components/SeoFaqSection').then((m) => ({ default: m.SeoFaqSection }))
+);
+const OrderModal = lazyWithRetry(() =>
+  import('./components/OrderModal').then((m) => ({ default: m.OrderModal }))
+);
+const AdminPanel = lazyWithRetry(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const UserPanelPage = lazyWithRetry(() =>
+  import('./components/UserPanelPage').then((m) => ({ default: m.UserPanelPage }))
+);
+const UserChatModal = lazyWithRetry(() =>
+  import('./components/UserChatModal').then((m) => ({ default: m.UserChatModal }))
+);
 
 const INITIAL_COIN_SYSTEM: CoinSystemSettings = {
   enabled: false,
@@ -79,6 +101,7 @@ const INITIAL_PROMO_BANNER: PromoBannerSettings = {
 
 function AppContent() {
   const { isLight } = useTheme();
+  const { isAdminPanelOpen } = useAuth();
   const [services, setServices] = useState<ServiceItem[]>(studioServices);
   const [showPrices, setShowPrices] = useState<boolean>(true);
   const [telegramUrl, setTelegramUrl] = useState<string>('https://t.me/concept_studio');
@@ -87,7 +110,8 @@ function AppContent() {
   const [promoBanner, setPromoBanner] = useState<PromoBannerSettings>(INITIAL_PROMO_BANNER);
   const [selectedService, setSelectedService] = useState<ServiceItem | null>(null);
   const [isOrderModalOpen, setIsOrderModalOpen] = useState(false);
-  const [isServicesLoading, setIsServicesLoading] = useState(true);
+  const [isServicesLoading, setIsServicesLoading] = useState(false);
+  const [mountGalaxyCanvas, setMountGalaxyCanvas] = useState(false);
 
   // بررسی اینکه آیا در یک صفحه مستقل (/?page=panel) باز شده است یا خیر
   const [activePageView, setActivePageView] = useState<'home' | 'user_panel' | 'admin_panel'>(() => {
@@ -153,6 +177,9 @@ function AppContent() {
 
   useEffect(() => {
     fetchServices();
+    // پس‌زمینه سه‌بعدی بلافاصله بعد از رندر اولیه رابط کاربری بارگذاری می‌شود تا لود صفحه بدون هیچ مکث یا فریز انجام شود
+    const timer = setTimeout(() => setMountGalaxyCanvas(true), 60);
+    return () => clearTimeout(timer);
   }, []);
 
   const handleOpenOrder = (service: ServiceItem) => {
@@ -176,16 +203,18 @@ function AppContent() {
     return (
       <>
         <CustomInteractiveCursor />
-        <AdminPanel
-          isFullPage={true}
-          onServicePriceUpdated={fetchServices}
-          onExitFullPage={() => {
-            if (window.location.search.includes('page=panel')) {
-              window.history.pushState({}, '', window.location.pathname || './');
-            }
-            setActivePageView('home');
-          }}
-        />
+        <Suspense fallback={null}>
+          <AdminPanel
+            isFullPage={true}
+            onServicePriceUpdated={fetchServices}
+            onExitFullPage={() => {
+              if (window.location.search.includes('page=panel')) {
+                window.history.pushState({}, '', window.location.pathname || './');
+              }
+              setActivePageView('home');
+            }}
+          />
+        </Suspense>
         <AuthModal />
       </>
     );
@@ -196,36 +225,40 @@ function AppContent() {
     return (
       <>
         <CustomInteractiveCursor />
-        <UserPanelPage
-          coinSystem={coinSystem}
-          onBackToSite={() => {
-            if (window.location.search.includes('page=panel')) {
-              window.history.pushState({}, '', window.location.pathname || './');
-            }
-            setActivePageView('home');
-          }}
-          onOpenChat={handleOpenChat}
-          onOpenAdminFullPage={() => setActivePageView('admin_panel')}
-        />
-        <UserChatModal
-          isOpen={isChatModalOpen}
-          onClose={() => {
-            setIsChatModalOpen(false);
-            setChatInitialOrderId(undefined);
-            setChatInitialOrderTitle(undefined);
-          }}
-          initialOrderId={chatInitialOrderId}
-          initialOrderTitle={chatInitialOrderTitle}
-        />
+        <Suspense fallback={null}>
+          <UserPanelPage
+            coinSystem={coinSystem}
+            onBackToSite={() => {
+              if (window.location.search.includes('page=panel')) {
+                window.history.pushState({}, '', window.location.pathname || './');
+              }
+              setActivePageView('home');
+            }}
+            onOpenChat={handleOpenChat}
+            onOpenAdminFullPage={() => setActivePageView('admin_panel')}
+          />
+          {isChatModalOpen && (
+            <UserChatModal
+              isOpen={isChatModalOpen}
+              onClose={() => {
+                setIsChatModalOpen(false);
+                setChatInitialOrderId(undefined);
+                setChatInitialOrderTitle(undefined);
+              }}
+              initialOrderId={chatInitialOrderId}
+              initialOrderTitle={chatInitialOrderTitle}
+            />
+          )}
+          {isAdminPanelOpen && <AdminPanel onServicePriceUpdated={fetchServices} />}
+        </Suspense>
         <AuthModal />
-        <AdminPanel onServicePriceUpdated={fetchServices} />
       </>
     );
   }
 
   return (
     <div
-      className={`min-h-screen relative overflow-x-hidden transition-colors duration-500 ${
+      className={`min-h-screen relative overflow-x-clip transition-colors duration-500 ${
         isLight
           ? 'bg-[#F8FAFC] text-slate-900 selection:bg-emerald-500/20 selection:text-emerald-900'
           : 'bg-[#03070A] text-slate-100 selection:bg-emerald-500/30 selection:text-emerald-200'
@@ -234,31 +267,19 @@ function AppContent() {
       {/* نشانگر تعاملی سفارشی دایره‌ای موس (فقط در دستگاه‌های دارای موس دسکتاپ) */}
       <CustomInteractiveCursor />
 
-      {/* پس‌زمینه منظومه شمسی سه‌بعدی و سحابی کیهانی (Three.js 3D Solar System & Emerald Nebula Canvas) */}
-      <ThreeHeroCanvas />
+      {/* پس‌زمینه منظومه شمسی سه‌بعدی و سحابی کیهانی پایدار در کل اسکرول (Three.js 3D Solar System & Emerald Nebula Canvas) */}
+      {mountGalaxyCanvas && (
+        <Suspense fallback={null}>
+          <ThreeHeroCanvas />
+        </Suspense>
+      )}
 
       {/* نورهای اتمسفریک سحابی زمردی و فیروزه‌ای در پس‌زمینه برای جان بخشیدن به عمق کهکشان */}
       <div
-        className={`absolute top-0 left-1/2 -translate-x-1/2 w-[850px] h-[520px] pointer-events-none z-0 transition-opacity duration-500 ${
+        className={`fixed top-0 left-1/2 -translate-x-1/2 w-[850px] h-[520px] pointer-events-none z-0 transition-opacity duration-500 ${
           isLight
-            ? 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.12)_0%,rgba(14,165,233,0.08)_45%,transparent_75%)]'
-            : 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.14)_0%,rgba(5,150,105,0.06)_40%,transparent_75%)]'
-        }`}
-        aria-hidden="true"
-      />
-      <div
-        className={`absolute top-[750px] right-0 w-[620px] h-[550px] pointer-events-none z-0 transition-opacity duration-500 ${
-          isLight
-            ? 'bg-[radial-gradient(ellipse_at_center,rgba(52,211,153,0.10)_0%,rgba(59,130,246,0.06)_50%,transparent_75%)]'
-            : 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.09)_0%,rgba(20,184,166,0.05)_50%,transparent_75%)]'
-        }`}
-        aria-hidden="true"
-      />
-      <div
-        className={`absolute top-[1800px] left-0 w-[600px] h-[520px] pointer-events-none z-0 transition-opacity duration-500 ${
-          isLight
-            ? 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.08)_0%,transparent_70%)]'
-            : 'bg-[radial-gradient(ellipse_at_center,rgba(5,150,105,0.08)_0%,rgba(6,182,212,0.04)_45%,transparent_70%)]'
+            ? 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.10)_0%,rgba(14,165,233,0.06)_45%,transparent_75%)]'
+            : 'bg-[radial-gradient(ellipse_at_center,rgba(16,185,129,0.12)_0%,rgba(5,150,105,0.05)_40%,transparent_75%)]'
         }`}
         aria-hidden="true"
       />
@@ -298,31 +319,42 @@ function AppContent() {
             onOpenGeneralChat={() => handleOpenChat(undefined, 'پروژه ترکیبی / سفارشی / ترجمه و دوبله')}
           />
 
+          {/* بخش‌های پایین صفحه به‌صورت تنبل و موازی بارگذاری می‌شوند تا بدون تاخیر زنجیره‌ای بلافاصله در دسترس باشند */}
           {/* ابزار محاسبه‌گر برخط پیش‌فاکتور و تخمین سرمایه‌گذاری برای تسریع در فروش */}
-          <QuickEstimatorSection
-            services={services}
-            coinSystem={coinSystem}
-            onSelectServiceAndOrder={(srv) => handleOpenOrder(srv)}
-            onOpenChat={(orderId, topic) => handleOpenChat(orderId, topic)}
-          />
+          <Suspense fallback={<div id="estimator" className="min-h-[240px]" aria-hidden="true" />}>
+            <QuickEstimatorSection
+              services={services}
+              coinSystem={coinSystem}
+              onSelectServiceAndOrder={(srv) => handleOpenOrder(srv)}
+              onOpenChat={(orderId, topic) => handleOpenChat(orderId, topic)}
+            />
+          </Suspense>
 
           {/* مسیر شفاف ۴ مرحله‌ای از ثبت اولیه تا تحویل سورس */}
-          <WorkflowStepsSection
-            onOpenOrderModal={() => handleOpenOrder(services[0] || studioServices[0])}
-            onOpenChat={() => handleOpenChat()}
-          />
+          <Suspense fallback={<div id="workflow" className="min-h-[200px]" aria-hidden="true" />}>
+            <WorkflowStepsSection
+              onOpenOrderModal={() => handleOpenOrder(services[0] || studioServices[0])}
+              onOpenChat={() => handleOpenChat()}
+            />
+          </Suspense>
 
           {/* بخش ۶ تضمین رسمی، بازگشت وجه ۱۰۰٪، ۲ دور ادیت رایگان و حفظ محرمانگی */}
-          <TrustAndGuaranteesSection
-            onOpenOrderModal={() => handleOpenOrder(services[0] || studioServices[0])}
-            onOpenChat={() => handleOpenChat()}
-          />
+          <Suspense fallback={<div id="guarantees" className="min-h-[200px]" aria-hidden="true" />}>
+            <TrustAndGuaranteesSection
+              onOpenOrderModal={() => handleOpenOrder(services[0] || studioServices[0])}
+              onOpenChat={() => handleOpenChat()}
+            />
+          </Suspense>
 
           {/* نظرات مستند و تاییدشده کارفرمایان همراه با نتایج واقعی بیزینس */}
-          <ClientTestimonialsSection />
+          <Suspense fallback={<div id="testimonials" className="min-h-[200px]" aria-hidden="true" />}>
+            <ClientTestimonialsSection />
+          </Suspense>
 
           {/* بخش سوالات متداول و راهنمای جامع (منطبق با اسکیماهای سئو FAQPage) */}
-          <SeoFaqSection onOpenChat={() => handleOpenChat()} />
+          <Suspense fallback={<div id="faq" className="min-h-[160px]" aria-hidden="true" />}>
+            <SeoFaqSection onOpenChat={() => handleOpenChat()} />
+          </Suspense>
         </main>
 
         {/* فوتر حرفه‌ای همراه با لینک‌های تلگرام و گروه بله */}
@@ -380,37 +412,47 @@ function AppContent() {
 
       {/* مودال ثبت سفارش و استعلام */}
       {isOrderModalOpen && (
-        <OrderModal
-          initialService={selectedService}
-          services={services}
-          showPrices={showPrices}
-          coinSystem={coinSystem}
-          onOpenUserPanel={() => setActivePageView('user_panel')}
-          onClose={handleCloseOrderModal}
-          onOpenChatForOrder={(orderId, orderTitle) => {
-            handleCloseOrderModal();
-            handleOpenChat(orderId, orderTitle);
-          }}
-        />
+        <Suspense fallback={null}>
+          <OrderModal
+            initialService={selectedService}
+            services={services}
+            showPrices={showPrices}
+            coinSystem={coinSystem}
+            onOpenUserPanel={() => setActivePageView('user_panel')}
+            onClose={handleCloseOrderModal}
+            onOpenChatForOrder={(orderId, orderTitle) => {
+              handleCloseOrderModal();
+              handleOpenChat(orderId, orderTitle);
+            }}
+          />
+        </Suspense>
       )}
 
       {/* مودال گفت‌وگوی زنده و پشتیبانی کاربران */}
-      <UserChatModal
-        isOpen={isChatModalOpen}
-        onClose={() => {
-          setIsChatModalOpen(false);
-          setChatInitialOrderId(undefined);
-          setChatInitialOrderTitle(undefined);
-        }}
-        initialOrderId={chatInitialOrderId}
-        initialOrderTitle={chatInitialOrderTitle}
-      />
+      {isChatModalOpen && (
+        <Suspense fallback={null}>
+          <UserChatModal
+            isOpen={isChatModalOpen}
+            onClose={() => {
+              setIsChatModalOpen(false);
+              setChatInitialOrderId(undefined);
+              setChatInitialOrderTitle(undefined);
+            }}
+            initialOrderId={chatInitialOrderId}
+            initialOrderTitle={chatInitialOrderTitle}
+          />
+        </Suspense>
+      )}
 
-      {/* مودال احراز هویت (ورود و ثبت‌نام) */}
+      {/* مودال احراز هویت (ورود و ثبت‌نام) - همیشه در دسترس برای باز شدن در ۰ میلی‌ثانیه */}
       <AuthModal />
 
       {/* پنل مدیریت ادمین */}
-      <AdminPanel onServicePriceUpdated={fetchServices} />
+      {isAdminPanelOpen && (
+        <Suspense fallback={null}>
+          <AdminPanel onServicePriceUpdated={fetchServices} />
+        </Suspense>
+      )}
     </div>
   );
 }

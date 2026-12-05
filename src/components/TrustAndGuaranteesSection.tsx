@@ -338,10 +338,10 @@ export const TrustAndGuaranteesSection: React.FC<TrustAndGuaranteesSectionProps>
       {/* نوار آمار و شاخص‌های اعتبار عملیاتی */}
       <ScrollReveal direction="up" distance={20}>
         <div
-          className={`grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:p-5 rounded-2xl border mb-9 backdrop-blur-xl ${
+          className={`grid grid-cols-2 md:grid-cols-4 gap-3 p-4 sm:p-5 rounded-2xl border mb-9 backdrop-blur-md ${
             isLight
-              ? 'bg-white border-slate-200 shadow-[0_10px_30px_rgba(0,0,0,0.04)]'
-              : 'bg-[#080E1C]/90 border-slate-800 shadow-[0_10px_30px_rgba(0,0,0,0.45)]'
+              ? 'bg-white/78 border-slate-200/90 shadow-[0_10px_30px_rgba(0,0,0,0.04)]'
+              : 'bg-[#080E1C]/70 border-slate-800/80 shadow-[0_10px_30px_rgba(0,0,0,0.45)]'
           }`}
         >
           {authorityMetrics.map((metric, idx) => (
@@ -389,12 +389,12 @@ export const TrustAndGuaranteesSection: React.FC<TrustAndGuaranteesSectionProps>
               <div
                 data-cursor-interactive="true"
                 data-pillar-anomaly={isPillarJolted ? activeAnomaly.id : undefined}
-                className={`interactive-card-lift h-full p-5 sm:p-6 rounded-2xl border group flex flex-col justify-between backdrop-blur-xl ${
+                className={`interactive-card-lift h-full p-5 sm:p-6 rounded-2xl border group flex flex-col justify-between backdrop-blur-md ${
                   isPillarJolted
                     ? activeAnomaly.containerClass
                     : isLight
-                    ? 'bg-white border-slate-200/95 hover:border-sky-400 shadow-[0_8px_25px_rgba(15,23,42,0.04)] hover:shadow-[0_16px_38px_rgba(2,132,199,0.14)]'
-                    : 'bg-[#090F1E]/95 border-slate-800/90 hover:border-cyan-400/50 hover:shadow-[0_14px_35px_rgba(0,229,255,0.12)]'
+                    ? 'bg-white/78 border-slate-200/90 hover:border-sky-400 shadow-[0_8px_25px_rgba(15,23,42,0.04)] hover:shadow-[0_16px_38px_rgba(2,132,199,0.14)]'
+                    : 'bg-[#090F1E]/72 border-slate-800/80 hover:border-cyan-400/50 hover:shadow-[0_14px_35px_rgba(0,229,255,0.12)]'
                 }`}
               >
                 <div>

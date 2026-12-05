@@ -96,6 +96,7 @@ export interface UserRecord {
   coins?: number;
   coinSignature?: string;
   coinEnabled?: boolean;
+  codeWidgetEnabled?: boolean;
   notes?: string;
   createdAt: string;
 }
@@ -157,12 +158,21 @@ export interface ChatAttachmentRecord {
   size?: number;
 }
 
+export interface ChatCodeWidgetRecord {
+  id?: string;
+  title?: string;
+  html: string;
+  css?: string;
+  js?: string;
+}
+
 export interface ChatMessageRecord {
   id: string;
   senderRole: 'admin' | 'user';
   senderName: string;
   text: string;
   attachments?: ChatAttachmentRecord[];
+  codeWidget?: ChatCodeWidgetRecord;
   timestamp: string;
   read: boolean;
 }
@@ -176,6 +186,7 @@ export interface ChatThreadRecord {
   orderId?: string;
   orderTitle?: string;
   status: 'open' | 'closed';
+  allowUserCode?: boolean;
   unreadByAdmin: number;
   unreadByUser: number;
   createdAt: string;
@@ -730,6 +741,7 @@ class Storage {
       id,
       coins: initialCoins,
       coinEnabled: user.coinEnabled ?? false,
+      codeWidgetEnabled: user.codeWidgetEnabled ?? false,
       coinSignature: this.computeCoinSignature(id, initialCoins),
       createdAt: new Date().toISOString(),
     };
@@ -746,6 +758,7 @@ class Storage {
         ...rest,
         coins: verifiedCoins,
         coinEnabled: Boolean(u.coinEnabled),
+        codeWidgetEnabled: Boolean(u.codeWidgetEnabled),
       };
     });
   }
@@ -772,6 +785,34 @@ class Storage {
         ...rest,
         coins: verifiedCoins,
         coinEnabled: Boolean(user.coinEnabled),
+        codeWidgetEnabled: Boolean(user.codeWidgetEnabled),
+      },
+    };
+  }
+
+  public setUserCodeAccess(
+    userId: string,
+    enabled: boolean
+  ): {
+    success: boolean;
+    error?: string;
+    user?: Omit<UserRecord, 'passwordHash' | 'salt' | 'coinSignature'>;
+  } {
+    const user = this.data.users.find((u) => u.id === userId);
+    if (!user) {
+      return { success: false, error: 'کاربر مورد نظر یافت نشد' };
+    }
+    user.codeWidgetEnabled = Boolean(enabled);
+    this.save();
+    const verifiedCoins = this.getVerifiedUserCoins(user);
+    const { passwordHash, salt, coinSignature, ...rest } = user;
+    return {
+      success: true,
+      user: {
+        ...rest,
+        coins: verifiedCoins,
+        coinEnabled: Boolean(user.coinEnabled),
+        codeWidgetEnabled: Boolean(user.codeWidgetEnabled),
       },
     };
   }
@@ -1536,6 +1577,8 @@ class Storage {
     orderTitle?: string;
     initialMessage: string;
     attachments?: ChatAttachmentRecord[];
+    codeWidget?: ChatCodeWidgetRecord;
+    allowUserCode?: boolean;
     senderRole: 'admin' | 'user';
     senderName: string;
   }): ChatThreadRecord {
@@ -1548,6 +1591,7 @@ class Storage {
       senderName: params.senderName,
       text: params.initialMessage.trim(),
       attachments: params.attachments && params.attachments.length > 0 ? params.attachments : undefined,
+      codeWidget: params.codeWidget,
       timestamp: now,
       read: false,
     };
@@ -1561,6 +1605,7 @@ class Storage {
       orderId: params.orderId,
       orderTitle: params.orderTitle,
       status: 'open',
+      allowUserCode: Boolean(params.allowUserCode),
       unreadByAdmin: params.senderRole === 'user' ? 1 : 0,
       unreadByUser: params.senderRole === 'admin' ? 1 : 0,
       createdAt: now,
@@ -1580,6 +1625,7 @@ class Storage {
       senderName: string;
       text: string;
       attachments?: ChatAttachmentRecord[];
+      codeWidget?: ChatCodeWidgetRecord;
     }
   ): ChatThreadRecord | null {
     const thread = this.getThreadById(threadId);
@@ -1592,6 +1638,7 @@ class Storage {
       senderName: message.senderName,
       text: message.text.trim(),
       attachments: message.attachments && message.attachments.length > 0 ? message.attachments : undefined,
+      codeWidget: message.codeWidget,
       timestamp: now,
       read: false,
     };
@@ -1632,6 +1679,14 @@ class Storage {
     const thread = this.getThreadById(threadId);
     if (!thread) return null;
     thread.status = status;
+    this.save();
+    return thread;
+  }
+
+  public setThreadUserCodeAccess(threadId: string, allowUserCode: boolean): ChatThreadRecord | null {
+    const thread = this.getThreadById(threadId);
+    if (!thread) return null;
+    thread.allowUserCode = Boolean(allowUserCode);
     this.save();
     return thread;
   }

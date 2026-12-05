@@ -12,6 +12,7 @@ import {
   TestimonialItem,
 } from '../types';
 import { validateIranianMobileDetailed, normalizeIranianPhone } from './phoneUtils';
+import { sanitizeAndValidateCodeWidget, canUserSendCodeWidget } from './codeWidgetUtils';
 
 const STORAGE_KEY = 'concept_studio_local_db_v2';
 
@@ -877,7 +878,19 @@ export async function handleLocalApiRequest(
     }
     const targetUser = db.users.find((u) => u.id === userCoinAccessMatch[1]);
     if (!targetUser) return jsonResponse({ error: 'کاربر یافت نشد' }, 404);
-    targetUser.coinEnabled = Boolean(bodyData.coinEnabled);
+    targetUser.coinEnabled = Boolean(bodyData.enabled ?? bodyData.coinEnabled);
+    saveLocalDb(db, storage);
+    return jsonResponse({ user: sanitizeUser(targetUser) });
+  }
+
+  const userCodeAccessMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/code-access$/);
+  if (userCodeAccessMatch && method === 'PATCH') {
+    if (!currentUser || currentUser.role !== 'admin') {
+      return jsonResponse({ error: 'دسترسی غیرمجاز' }, 403);
+    }
+    const targetUser = db.users.find((u) => u.id === userCodeAccessMatch[1]);
+    if (!targetUser) return jsonResponse({ error: 'کاربر یافت نشد' }, 404);
+    targetUser.codeWidgetEnabled = Boolean(bodyData.enabled ?? bodyData.codeWidgetEnabled);
     saveLocalDb(db, storage);
     return jsonResponse({ user: sanitizeUser(targetUser) });
   }
@@ -915,28 +928,58 @@ export async function handleLocalApiRequest(
   }
 
   if (pathname === '/api/chat/threads' && method === 'POST') {
+    const isSenderAdmin = currentUser?.role === 'admin';
+    let validatedWidget = undefined;
+    if (bodyData.codeWidget && typeof bodyData.codeWidget === 'object') {
+      const allowed = canUserSendCodeWidget({
+        role: isSenderAdmin ? 'admin' : 'client',
+        userCodeWidgetEnabled: Boolean(currentUser?.codeWidgetEnabled),
+      });
+      if (!allowed) {
+        return jsonResponse(
+          { error: 'ارسال جدول و کد تعاملی برای حساب شما فعال نیست. مدیریت می‌تواند این قابلیت را برای شما فعال کند.' },
+          403
+        );
+      }
+      const val = sanitizeAndValidateCodeWidget(bodyData.codeWidget);
+      if (!val.valid || !val.widget) {
+        return jsonResponse({ error: val.error || 'کد ارسالی نامعتبر است' }, 400);
+      }
+      validatedWidget = val.widget;
+    }
+
     const now = new Date().toISOString();
+    const rawText = String(bodyData.initialMessage || bodyData.message || '').trim();
     const msg: ChatMessage = {
       id: `msg_${Date.now()}`,
-      sender: currentUser?.role === 'admin' ? 'admin' : 'user',
-      senderRole: currentUser?.role === 'admin' ? 'admin' : 'user',
-      senderName: String(bodyData.customerName || currentUser?.fullName || 'کاربر'),
-      text: String(bodyData.message || ''),
+      sender: isSenderAdmin ? 'admin' : 'user',
+      senderRole: isSenderAdmin ? 'admin' : 'user',
+      senderName: isSenderAdmin
+        ? 'مدیریت استودیو'
+        : String(bodyData.customerName || currentUser?.fullName || 'کاربر'),
+      text:
+        rawText ||
+        (validatedWidget ? `📊 ${validatedWidget.title || 'خروجی تعاملی استودیو'}` : 'پیام جدید'),
       attachment: bodyData.attachment,
+      attachments: Array.isArray(bodyData.attachments) ? bodyData.attachments : undefined,
+      codeWidget: validatedWidget,
       timestamp: now,
       createdAt: now,
       read: true,
     };
     const thread: ChatThread = {
       id: `thd_${Date.now()}`,
-      userId: currentUser?.id,
+      userId: bodyData.userId || currentUser?.id,
       customerName: String(bodyData.customerName || currentUser?.fullName || 'کاربر مهمان'),
       customerContact: String(bodyData.customerContact || currentUser?.phone || ''),
       subject: String(bodyData.subject || 'گفت‌وگو و مشاوره پروژه'),
-      relatedOrderId: bodyData.relatedOrderId,
+      relatedOrderId: bodyData.relatedOrderId || bodyData.orderId,
+      orderId: bodyData.orderId,
+      orderTitle: bodyData.orderTitle,
       status: 'open',
-      unreadByAdmin: 1,
-      unreadByUser: 0,
+      allowUserCode: Boolean(bodyData.allowUserCode && isSenderAdmin),
+      unreadByAdmin: isSenderAdmin ? 0 : 1,
+      unreadByUser: isSenderAdmin ? 1 : 0,
       messages: [msg],
       updatedAt: now,
       createdAt: now,
@@ -961,14 +1004,40 @@ export async function handleLocalApiRequest(
     const thread = db.chatThreads.find((t) => t.id === threadMsgMatch[1]);
     if (!thread) return jsonResponse({ error: 'گفت‌وگو یافت نشد' }, 404);
     const isSenderAdmin = currentUser?.role === 'admin';
+
+    let validatedWidget = undefined;
+    if (bodyData.codeWidget && typeof bodyData.codeWidget === 'object') {
+      const allowed = canUserSendCodeWidget({
+        role: isSenderAdmin ? 'admin' : 'client',
+        threadAllowUserCode: Boolean(thread.allowUserCode),
+        userCodeWidgetEnabled: Boolean(currentUser?.codeWidgetEnabled),
+      });
+      if (!allowed) {
+        return jsonResponse(
+          { error: 'ارسال جدول و کد تعاملی برای شما در این گفت‌وگو غیرفعال است. مدیریت می‌تواند آن را برایتان باز کند.' },
+          403
+        );
+      }
+      const val = sanitizeAndValidateCodeWidget(bodyData.codeWidget);
+      if (!val.valid || !val.widget) {
+        return jsonResponse({ error: val.error || 'کد ارسالی نامعتبر است' }, 400);
+      }
+      validatedWidget = val.widget;
+    }
+
     const now = new Date().toISOString();
+    const rawText = String(bodyData.text || '').trim();
     const msg: ChatMessage = {
       id: `msg_${Date.now()}`,
       sender: isSenderAdmin ? 'admin' : 'user',
       senderRole: isSenderAdmin ? 'admin' : 'user',
       senderName: isSenderAdmin ? 'مدیریت استودیو' : thread.customerName,
-      text: String(bodyData.text || ''),
+      text:
+        rawText ||
+        (validatedWidget ? `📊 ${validatedWidget.title || 'خروجی تعاملی استودیو'}` : ''),
       attachment: bodyData.attachment,
+      attachments: Array.isArray(bodyData.attachments) ? bodyData.attachments : undefined,
+      codeWidget: validatedWidget,
       timestamp: now,
       createdAt: now,
       read: false,
@@ -986,6 +1055,18 @@ export async function handleLocalApiRequest(
     const thread = db.chatThreads.find((t) => t.id === threadStatusMatch[1]);
     if (!thread) return jsonResponse({ error: 'گفت‌وگو یافت نشد' }, 404);
     thread.status = bodyData.status === 'closed' ? 'closed' : 'open';
+    saveLocalDb(db, storage);
+    return jsonResponse({ thread });
+  }
+
+  const threadCodeAccessMatch = pathname.match(/^\/api\/chat\/threads\/([^/]+)\/code-access$/);
+  if (threadCodeAccessMatch && method === 'PATCH') {
+    if (!currentUser || currentUser.role !== 'admin') {
+      return jsonResponse({ error: 'دسترسی غیرمجاز' }, 403);
+    }
+    const thread = db.chatThreads.find((t) => t.id === threadCodeAccessMatch[1]);
+    if (!thread) return jsonResponse({ error: 'گفت‌وگو یافت نشد' }, 404);
+    thread.allowUserCode = Boolean(bodyData.allowUserCode ?? bodyData.enabled);
     saveLocalDb(db, storage);
     return jsonResponse({ thread });
   }

@@ -26,25 +26,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   const { user, isAdmin, openAuthModal, openAdminPanel, logout } = useAuth();
   const { isLight, toggleTheme } = useTheme();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isExpanded, setIsExpanded] = useState(false);
-  const [showContent, setShowContent] = useState(false);
   const headerRef = useRef<HTMLElement>(null);
-
-  // انیمیشن کش‌آمدن و باز شدن نویگیشن بار از مرکز
-  useEffect(() => {
-    const timer1 = setTimeout(() => {
-      setIsExpanded(true);
-    }, 180);
-
-    const timer2 = setTimeout(() => {
-      setShowContent(true);
-    }, 450);
-
-    return () => {
-      clearTimeout(timer1);
-      clearTimeout(timer2);
-    };
-  }, []);
 
   // بستن خودکار منوی همبرگری با کلیک بیرون یا فشردن دکمه Escape
   useEffect(() => {
@@ -92,57 +74,17 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   return (
     <header ref={headerRef} className="relative z-30 mb-5 sm:mb-8 flex justify-center w-full">
-      {/* کانتینر کشسان نویگیشن */}
+      {/* کانتینر نویگیشن سریع و واکنش‌گرا */}
       <nav
         aria-label="ناوبری اصلی استودیو"
-        style={{
-          width: isExpanded ? '100%' : '60px',
-          height: isExpanded ? 'auto' : '56px',
-          minHeight: '56px',
-          borderRadius: isExpanded ? '24px' : '28px',
-          transition:
-            'width 0.9s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.9s cubic-bezier(0.16, 1, 0.3, 1), border-radius 0.9s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.4s ease, border-color 0.4s ease',
-        }}
-        className={`relative flex items-center justify-between gap-1.5 sm:gap-4 px-2.5 sm:px-5 py-2 sm:py-2.5 backdrop-blur-2xl transition-all duration-300 mx-auto ${
+        className={`relative w-full min-h-[56px] rounded-[24px] flex items-center justify-between gap-1.5 sm:gap-4 px-2.5 sm:px-5 py-2 sm:py-2.5 backdrop-blur-md transition-colors duration-300 mx-auto ${
           isLight
-            ? isExpanded
-              ? 'bg-white/90 border border-slate-200/90 shadow-[0_12px_36px_rgba(15,23,42,0.08),0_0_20px_rgba(2,132,199,0.08)] hover:border-sky-300'
-              : 'bg-white border border-sky-300 shadow-[0_0_35px_rgba(2,132,199,0.35)]'
-            : isExpanded
-            ? 'bg-[#080D19]/90 border border-slate-800/90 shadow-[0_12px_40px_rgba(0,0,0,0.6),0_0_25px_rgba(0,229,255,0.12)] hover:border-slate-700/80'
-            : 'bg-[#080D19] border border-cyan-500/50 shadow-[0_0_40px_rgba(0,229,255,0.6),inset_0_0_20px_rgba(0,229,255,0.3)]'
+            ? 'bg-white/85 border border-slate-200/90 shadow-[0_12px_36px_rgba(15,23,42,0.08),0_0_20px_rgba(2,132,199,0.08)] hover:border-sky-300'
+            : 'bg-[#080D19]/80 border border-slate-800/90 shadow-[0_12px_40px_rgba(0,0,0,0.6),0_0_25px_rgba(0,229,255,0.12)] hover:border-slate-700/80'
         }`}
       >
-        {/* ۱. خط نوری و روبان کروماتیک متحرک با کانتینر کلیپینگ داخلی مجزا */}
-        <div className="absolute inset-0 rounded-[24px] sm:rounded-[28px] overflow-hidden pointer-events-none" aria-hidden="true">
-          <div
-            style={{
-              transform: isExpanded ? 'translateX(250%)' : 'translateX(-120%)',
-              transition: 'transform 1.3s cubic-bezier(0.16, 1, 0.3, 1) 0.2s, opacity 0.8s ease 0.6s',
-              opacity: showContent ? 0 : 0.85,
-            }}
-            className="absolute inset-0 bg-gradient-to-r from-transparent via-cyan-400/35 to-blue-500/25 mix-blend-screen -skew-x-12"
-          />
-
-          {/* حالت گوی مرکزی قبل از باز شدن کامل */}
-          {!isExpanded && (
-            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-              <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-cyan-400 via-sky-200 to-blue-600 animate-spin-slow opacity-90 blur-[1px]" />
-              <div className="w-4 h-4 rounded-full bg-white absolute shadow-[0_0_12px_#00e5ff]" />
-            </div>
-          )}
-        </div>
-
         {/* ۱. زون ۱: نشان و نام برند */}
-        <div
-          style={{
-            opacity: showContent ? 1 : 0,
-            transform: showContent ? 'translateX(0)' : 'translateX(18px)',
-            filter: showContent ? 'blur(0px)' : 'blur(4px)',
-            transition: 'opacity 0.6s ease 0.2s, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.2s, filter 0.6s ease 0.2s',
-          }}
-          className="flex items-center gap-1.5 sm:gap-3 shrink-0"
-        >
+        <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
           <a
             href="./"
             className="flex items-center gap-2 sm:gap-2.5 group focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400"
@@ -183,12 +125,6 @@ export const TopBar: React.FC<TopBarProps> = ({
 
         {/* ۲. زون ۲: پیوندهای ناوبری در دسکتاپ */}
         <div
-          style={{
-            opacity: showContent ? 1 : 0,
-            transform: showContent ? 'translateY(0)' : 'translateY(-12px)',
-            filter: showContent ? 'blur(0px)' : 'blur(4px)',
-            transition: 'opacity 0.6s ease 0.3s, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.3s, filter 0.6s ease 0.3s',
-          }}
           className={`hidden xl:flex items-center gap-4 2xl:gap-6 text-xs font-semibold shrink min-w-0 ${
             isLight ? 'text-slate-600' : 'text-slate-300'
           }`}
@@ -210,15 +146,7 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         {/* ۳. زون ۳: عملیات ورود، تغییر تم، مشاوره و دکمه سه خط منو */}
-        <div
-          style={{
-            opacity: showContent ? 1 : 0,
-            transform: showContent ? 'translateX(0)' : 'translateX(-18px)',
-            filter: showContent ? 'blur(0px)' : 'blur(4px)',
-            transition: 'opacity 0.6s ease 0.25s, transform 0.6s cubic-bezier(0.16, 1, 0.3, 1) 0.25s, filter 0.6s ease 0.25s',
-          }}
-          className="flex items-center gap-1.5 sm:gap-2 shrink-0"
-        >
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           {/* دکمه تغییر تم (روشن / تیره) - فقط آیکون فشرده جهت جلوگیری از سرریز */}
           <button
             type="button"

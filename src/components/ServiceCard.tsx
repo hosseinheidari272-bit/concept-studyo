@@ -263,10 +263,10 @@ export const ServiceCard: React.FC<ServiceCardProps> = ({
       onMouseLeave={() => setIsHovered(false)}
       data-cursor-interactive="true"
       data-anomaly-active={isInterrupted ? activeAnomaly?.id : undefined}
-      className={`interactive-card-lift relative h-full rounded-3xl border p-5 sm:p-6 flex flex-col justify-between overflow-hidden group ${
+      className={`interactive-card-lift relative h-full rounded-3xl border p-5 sm:p-6 flex flex-col justify-between overflow-hidden backdrop-blur-md group ${
         isLight
-          ? 'bg-white border-slate-200/95 hover:border-sky-400 shadow-[0_12px_35px_rgba(15,23,42,0.06)] hover:shadow-[0_22px_50px_rgba(2,132,199,0.16)]'
-          : 'bg-[#080E1B]/95 border-slate-800/90 hover:border-cyan-400/50 shadow-[0_15px_40px_rgba(0,0,0,0.55)] hover:shadow-[0_22px_55px_rgba(0,229,255,0.16)]'
+          ? 'bg-white/78 border-slate-200/90 hover:border-sky-400 shadow-[0_12px_35px_rgba(15,23,42,0.06)] hover:shadow-[0_22px_50px_rgba(2,132,199,0.16)]'
+          : 'bg-[#080E1B]/72 border-slate-800/80 hover:border-cyan-400/50 shadow-[0_15px_40px_rgba(0,0,0,0.55)] hover:shadow-[0_22px_55px_rgba(0,229,255,0.16)]'
       } ${isInterrupted ? activeAnomaly?.containerClass || '' : ''}`}
     >
       {/* افکت اسپات‌لایت داینامیک الهام‌گرفته از Aceternity UI که نشانگر موس را دنبال می‌کند */}

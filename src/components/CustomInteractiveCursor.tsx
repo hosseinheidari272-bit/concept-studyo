@@ -17,6 +17,9 @@ export const CustomInteractiveCursor: React.FC = () => {
 
   const dotRef = useRef<HTMLDivElement>(null);
   const ringRef = useRef<HTMLDivElement>(null);
+  const isVisibleRef = useRef(false);
+  const isHoveringRef = useRef(false);
+  const hoverLabelRef = useRef('');
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -46,12 +49,42 @@ export const CustomInteractiveCursor: React.FC = () => {
     let ringX = -100;
     let ringY = -100;
     let rafId = 0;
+    let isAnimating = false;
+
+    const animateRing = () => {
+      const dx = mouseX - ringX;
+      const dy = mouseY - ringY;
+      ringX += dx * 0.24;
+      ringY += dy * 0.24;
+
+      if (ringRef.current) {
+        ringRef.current.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%)`;
+      }
+
+      if (Math.abs(dx) < 0.25 && Math.abs(dy) < 0.25) {
+        ringX = mouseX;
+        ringY = mouseY;
+        isAnimating = false;
+        rafId = 0;
+        return;
+      }
+
+      rafId = requestAnimationFrame(animateRing);
+    };
+
+    const startRingLoop = () => {
+      if (!isAnimating) {
+        isAnimating = true;
+        rafId = requestAnimationFrame(animateRing);
+      }
+    };
 
     const onMouseMove = (e: MouseEvent) => {
       mouseX = e.clientX;
       mouseY = e.clientY;
 
-      if (!isVisible) {
+      if (!isVisibleRef.current) {
+        isVisibleRef.current = true;
         setIsVisible(true);
         ringX = mouseX;
         ringY = mouseY;
@@ -61,38 +94,37 @@ export const CustomInteractiveCursor: React.FC = () => {
         dotRef.current.style.transform = `translate3d(${mouseX}px, ${mouseY}px, 0) translate(-50%, -50%)`;
       }
 
+      startRingLoop();
+
       const target = e.target as HTMLElement | null;
       if (target) {
         const interactiveEl = target.closest(
           'button, a, [role="button"], input, select, textarea, label, [data-cursor-interactive]'
         ) as HTMLElement | null;
 
-        if (interactiveEl) {
-          setIsHoveringInteractive(true);
-          const customText = interactiveEl.getAttribute('data-cursor-text');
-          setHoverLabel(customText || '');
-        } else {
-          setIsHoveringInteractive(false);
-          setHoverLabel('');
+        const nextHovering = Boolean(interactiveEl);
+        const nextLabel = interactiveEl ? interactiveEl.getAttribute('data-cursor-text') || '' : '';
+
+        if (nextHovering !== isHoveringRef.current) {
+          isHoveringRef.current = nextHovering;
+          setIsHoveringInteractive(nextHovering);
+        }
+        if (nextLabel !== hoverLabelRef.current) {
+          hoverLabelRef.current = nextLabel;
+          setHoverLabel(nextLabel);
         }
       }
     };
 
     const onMouseDown = () => setIsPressed(true);
     const onMouseUp = () => setIsPressed(false);
-    const onMouseLeave = () => setIsVisible(false);
-    const onMouseEnter = () => setIsVisible(true);
-
-    const animateRing = () => {
-      // حرکت نرم و فنری دایره بیرونی به سمت نشانگر
-      ringX += (mouseX - ringX) * 0.22;
-      ringY += (mouseY - ringY) * 0.22;
-
-      if (ringRef.current) {
-        ringRef.current.style.transform = `translate3d(${ringX}px, ${ringY}px, 0) translate(-50%, -50%)`;
-      }
-
-      rafId = requestAnimationFrame(animateRing);
+    const onMouseLeave = () => {
+      isVisibleRef.current = false;
+      setIsVisible(false);
+    };
+    const onMouseEnter = () => {
+      isVisibleRef.current = true;
+      setIsVisible(true);
     };
 
     window.addEventListener('mousemove', onMouseMove, { passive: true });
@@ -100,7 +132,6 @@ export const CustomInteractiveCursor: React.FC = () => {
     window.addEventListener('mouseup', onMouseUp, { passive: true });
     document.addEventListener('mouseleave', onMouseLeave);
     document.addEventListener('mouseenter', onMouseEnter);
-    rafId = requestAnimationFrame(animateRing);
 
     return () => {
       window.removeEventListener('mousemove', onMouseMove);
@@ -108,9 +139,9 @@ export const CustomInteractiveCursor: React.FC = () => {
       window.removeEventListener('mouseup', onMouseUp);
       document.removeEventListener('mouseleave', onMouseLeave);
       document.removeEventListener('mouseenter', onMouseEnter);
-      cancelAnimationFrame(rafId);
+      if (rafId) cancelAnimationFrame(rafId);
     };
-  }, [isFinePointer, isVisible]);
+  }, [isFinePointer]);
 
   if (!isFinePointer) return null;
 

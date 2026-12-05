@@ -55,6 +55,7 @@ export interface SiteSettings {
   showPrices: boolean;
   telegramUrl: string;
   baleUrl: string;
+  allowUserChatCodeGlobal?: boolean;
   coinSystem: CoinSystemSettings;
   promoBanner: PromoBannerSettings;
   paymentGateway: PaymentGatewaySettings;
@@ -108,6 +109,7 @@ export interface UserProfile {
   role: 'admin' | 'client';
   coins?: number;
   coinEnabled?: boolean;
+  codeWidgetEnabled?: boolean;
   ordersCount?: number;
   totalSpent?: number;
   notes?: string;
@@ -163,6 +165,14 @@ export interface ChatAttachment {
   mimeType?: string;
 }
 
+export interface ChatCodeWidget {
+  id?: string;
+  title?: string;
+  html: string;
+  css?: string;
+  js?: string;
+}
+
 export interface ChatMessage {
   id: string;
   sender?: 'admin' | 'user';
@@ -171,6 +181,7 @@ export interface ChatMessage {
   text: string;
   attachment?: ChatAttachment;
   attachments?: ChatAttachment[];
+  codeWidget?: ChatCodeWidget;
   timestamp?: string;
   createdAt?: string;
   read?: boolean;
@@ -186,6 +197,7 @@ export interface ChatThread {
   orderTitle?: string;
   relatedOrderId?: string;
   status: 'open' | 'closed';
+  allowUserCode?: boolean;
   unreadByAdmin: number;
   unreadByUser: number;
   createdAt: string;

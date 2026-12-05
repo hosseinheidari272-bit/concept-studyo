@@ -283,12 +283,12 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
           className="md:col-span-2 lg:col-span-2 h-full"
         >
           <article
-            className={`relative h-full rounded-3xl border p-5 sm:p-7 flex flex-col justify-between overflow-hidden transition-all duration-300 group ${
+            className={`relative h-full rounded-3xl border p-5 sm:p-7 flex flex-col justify-between overflow-hidden backdrop-blur-md transition-all duration-300 group ${
               customCardJolted
                 ? 'pi-crimson-surge pi-laser-sweep border-red-500/90'
                 : isLight
-                ? 'bg-white/95 border-slate-200/90 hover:border-sky-400 shadow-[0_12px_35px_rgba(15,23,42,0.06)] hover:shadow-[0_20px_50px_rgba(2,132,199,0.14)]'
-                : 'bg-[#090F1C]/90 border-slate-800/80 hover:border-cyan-500/40 shadow-[0_15px_40px_rgba(0,0,0,0.5)] hover:shadow-[0_20px_50px_rgba(0,180,255,0.14)]'
+                ? 'bg-white/78 border-slate-200/90 hover:border-sky-400 shadow-[0_12px_35px_rgba(15,23,42,0.06)] hover:shadow-[0_20px_50px_rgba(2,132,199,0.14)]'
+                : 'bg-[#090F1C]/72 border-slate-800/80 hover:border-cyan-500/40 shadow-[0_15px_40px_rgba(0,0,0,0.5)] hover:shadow-[0_20px_50px_rgba(0,180,255,0.14)]'
             }`}
           >
             <div>

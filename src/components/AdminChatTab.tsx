@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ChatThread, ChatAttachment, UserProfile, OrderItem } from '../types';
+import { ChatThread, ChatAttachment, ChatCodeWidget, UserProfile, OrderItem } from '../types';
 import { toPersianDigits } from '../utils/persianDate';
 import { apiFetch as fetch } from '../utils/offlineApiBridge';
 import {
@@ -9,6 +9,11 @@ import {
   VoiceRecorderButton,
   uploadChatAttachmentFile,
 } from './ChatAttachmentView';
+import {
+  ChatCodeWidgetOutput,
+  ChatCodeWidgetModal,
+  PendingCodeWidgetPreview,
+} from './ChatCodeWidgetView';
 
 interface AdminChatTabProps {
   token: string;
@@ -37,6 +42,8 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
+  const [pendingCodeWidget, setPendingCodeWidget] = useState<ChatCodeWidget | null>(null);
+  const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   // دیالوگ شروع گفت‌وگوی جدید
@@ -99,6 +106,7 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
                 other &&
                 t.id === other.id &&
                 t.status === other.status &&
+                Boolean(t.allowUserCode) === Boolean(other.allowUserCode) &&
                 t.unreadByAdmin === other.unreadByAdmin &&
                 t.messages.length === other.messages.length &&
                 t.updatedAt === other.updatedAt
@@ -229,10 +237,15 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
     }
   };
 
-  // ارسال پیام
+  // ارسال پیام (متن، فایل پیوست یا خروجی زنده HTML/CSS/JS)
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedThreadId || (!replyText.trim() && pendingAttachments.length === 0) || isSending) return;
+    if (
+      !selectedThreadId ||
+      (!replyText.trim() && pendingAttachments.length === 0 && !pendingCodeWidget) ||
+      isSending
+    )
+      return;
 
     const textToSend = replyText.trim();
     setIsSending(true);
@@ -246,24 +259,97 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
         body: JSON.stringify({
           text: textToSend,
           attachments: pendingAttachments,
+          codeWidget: pendingCodeWidget || undefined,
         }),
       });
 
       if (res.ok) {
         setReplyText('');
         setPendingAttachments([]);
+        setPendingCodeWidget(null);
         // هنگام ارسال پیام توسط خود ادمین، صفحه به پایین هدایت شود
         isNearBottomRef.current = true;
         setShowScrollBottomBtn(false);
         await fetchThreads();
         setTimeout(() => scrollToBottom('smooth'), 50);
       } else {
-        showNotification('error', 'خطا در ارسال پیام');
+        const err = await res.json().catch(() => ({}));
+        showNotification('error', err.error || 'خطا در ارسال پیام');
       }
     } catch {
       showNotification('error', 'خطا در ارتباط با سرور');
     } finally {
       setIsSending(false);
+    }
+  };
+
+  // ارسال مستقیم ۱-کلیکی خروجی کد از داخل پنجره طراحی کد
+  const handleDirectSendCodeWidget = async (widget: ChatCodeWidget) => {
+    if (!selectedThreadId || isSending) {
+      setPendingCodeWidget(widget);
+      return;
+    }
+    setIsSending(true);
+    try {
+      const res = await fetch(`/api/chat/threads/${selectedThreadId}/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          text: replyText.trim(),
+          attachments: pendingAttachments,
+          codeWidget: widget,
+        }),
+      });
+      if (res.ok) {
+        setReplyText('');
+        setPendingAttachments([]);
+        setPendingCodeWidget(null);
+        isNearBottomRef.current = true;
+        setShowScrollBottomBtn(false);
+        showNotification('success', 'خروجی تعاملی با موفقیت در گفت‌وگو ارسال شد');
+        await fetchThreads();
+        setTimeout(() => scrollToBottom('smooth'), 50);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        showNotification('error', err.error || 'خطا در ارسال خروجی تعاملی');
+      }
+    } catch {
+      showNotification('error', 'خطا در ارتباط با سرور');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  // فعال/غیرفعال‌سازی دستی مجوز ارسال کد (HTML/CSS/JS) برای کاربر در این گفت‌وگو
+  const handleToggleThreadCodeAccess = async (threadId: string, currentAllow?: boolean) => {
+    const nextAllow = !currentAllow;
+    try {
+      const res = await fetch(`/api/chat/threads/${threadId}/code-access`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ allowUserCode: nextAllow }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        showNotification(
+          'success',
+          data.message ||
+            (nextAllow
+              ? 'ارسال کد تعاملی برای کاربر در این گفت‌وگو فعال شد'
+              : 'ارسال کد تعاملی برای کاربر غیرفعال شد')
+        );
+        fetchThreads();
+      } else {
+        showNotification('error', 'خطا در تغییر مجوز ارسال کد');
+      }
+    } catch {
+      showNotification('error', 'خطا در ارتباط با سرور');
     }
   };
 
@@ -531,7 +617,26 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  data-testid="toggle-user-code-access-btn"
+                  onClick={() =>
+                    handleToggleThreadCodeAccess(selectedThread.id, Boolean(selectedThread.allowUserCode))
+                  }
+                  title="باز یا بسته کردن دستی امکان ارسال کد (HTML/CSS/JS) برای این کاربر در چت"
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 border ${
+                    selectedThread.allowUserCode
+                      ? 'bg-cyan-500/20 text-cyan-200 border-cyan-400/50 shadow-[0_0_12px_rgba(34,211,238,0.2)]'
+                      : 'bg-slate-900 text-slate-400 border-slate-700 hover:text-slate-200 hover:border-slate-600'
+                  }`}
+                >
+                  <span className="font-mono text-[11px]">{'</>'}</span>
+                  <span>
+                    ارسال کد کاربر: {selectedThread.allowUserCode ? 'فعال (باز)' : 'خاموش'}
+                  </span>
+                </button>
+
                 <button
                   onClick={() => handleToggleStatus(selectedThread.id, selectedThread.status)}
                   className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
@@ -557,6 +662,13 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
               >
                 {selectedThread.messages.map((msg) => {
                   const isAdmin = msg.senderRole === 'admin';
+                  const hasCodeWidget = Boolean(msg.codeWidget && msg.codeWidget.html);
+                  const defaultWidgetCaption = msg.codeWidget
+                    ? `📊 ${msg.codeWidget.title || 'خروجی تعاملی استودیو'}`
+                    : '';
+                  const showCaptionText =
+                    msg.text && (!hasCodeWidget || msg.text.trim() !== defaultWidgetCaption.trim());
+
                   return (
                     <div
                       key={msg.id}
@@ -576,9 +688,13 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
                       </div>
 
                       <div
-                        className={`max-w-[80%] rounded-2xl p-3.5 text-xs sm:text-sm leading-relaxed space-y-2 ${
+                        className={`${
+                          hasCodeWidget ? 'w-full max-w-[95%] sm:max-w-[88%]' : 'max-w-[80%]'
+                        } rounded-2xl p-3.5 text-xs sm:text-sm leading-relaxed space-y-2 ${
                           isAdmin
-                            ? 'bg-cyan-600 text-slate-950 font-medium rounded-tl-none shadow-[0_4px_15px_rgba(0,229,255,0.15)]'
+                            ? hasCodeWidget
+                              ? 'bg-[#0D1829] border border-cyan-500/40 text-slate-100 rounded-tl-none shadow-[0_8px_25px_rgba(0,229,255,0.12)]'
+                              : 'bg-cyan-600 text-slate-950 font-medium rounded-tl-none shadow-[0_4px_15px_rgba(0,229,255,0.15)]'
                             : 'bg-slate-800 border border-slate-700 text-slate-100 rounded-tr-none'
                         }`}
                       >
@@ -586,10 +702,13 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
                           <ChatMessageAttachments
                             attachments={msg.attachments}
                             onPreviewImage={(url) => setPreviewImageUrl(url)}
-                            isDarkBubble={!isAdmin}
+                            isDarkBubble={!isAdmin || hasCodeWidget}
                           />
                         )}
-                        {msg.text && <p className="whitespace-pre-wrap">{msg.text}</p>}
+                        {showCaptionText && <p className="whitespace-pre-wrap">{msg.text}</p>}
+                        {hasCodeWidget && msg.codeWidget && (
+                          <ChatCodeWidgetOutput widget={msg.codeWidget} messageId={msg.id} />
+                        )}
                       </div>
                     </div>
                   );
@@ -639,14 +758,22 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
               </button>
             </div>
 
-            {/* کادر ارسال پیام همراه با ضبط ویس و پیوست فایل/تصویر/ویدیو */}
+            {/* کادر ارسال پیام همراه با ضبط ویس، پیوست فایل/تصویر/ویدیو و ارسال خروجی کد HTML/CSS/JS */}
             <div className="p-3 sm:p-4 bg-[#0B111E] border-t border-slate-800 space-y-2">
+              {pendingCodeWidget && (
+                <PendingCodeWidgetPreview
+                  widget={pendingCodeWidget}
+                  onEdit={() => setIsCodeModalOpen(true)}
+                  onRemove={() => setPendingCodeWidget(null)}
+                />
+              )}
+
               <PendingAttachmentsPreview
                 attachments={pendingAttachments}
                 onRemove={handleRemoveAttachment}
               />
 
-              <form onSubmit={handleSendMessage} className="flex items-center gap-2">
+              <form onSubmit={handleSendMessage} className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -678,16 +805,31 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
                   onError={(msg) => showNotification('error', msg)}
                 />
 
+                <button
+                  type="button"
+                  data-testid="admin-open-code-widget-btn"
+                  onClick={() => setIsCodeModalOpen(true)}
+                  title="طراحی و ارسال جدول یا کامپوننت تعاملی (HTML / CSS / JS)"
+                  className="px-3 py-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-black transition-all shrink-0 flex items-center gap-1.5 shadow-[0_0_12px_rgba(34,211,238,0.15)]"
+                >
+                  <span className="font-mono text-xs">{'</>'}</span>
+                  <span className="hidden sm:inline">ارسال کد / جدول</span>
+                </button>
+
                 <input
                   type="text"
                   value={replyText}
                   onChange={(e) => setReplyText(e.target.value)}
-                  placeholder="متن پاسخ مدیریت به مشتری (یا ارسال ویس، فایل، تصویر و ویدیو)..."
-                  className="flex-1 min-w-0 px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 text-sm text-white placeholder-slate-500 outline-none transition-colors"
+                  placeholder="متن پاسخ مدیریت به مشتری (یا ارسال جدول/کد، ویس و فایل)..."
+                  className="flex-1 min-w-[160px] px-4 py-3 rounded-xl bg-slate-900 border border-slate-700 focus:border-cyan-400 text-sm text-white placeholder-slate-500 outline-none transition-colors"
                 />
                 <button
                   type="submit"
-                  disabled={isSending || isUploadingMedia || (!replyText.trim() && pendingAttachments.length === 0)}
+                  disabled={
+                    isSending ||
+                    isUploadingMedia ||
+                    (!replyText.trim() && pendingAttachments.length === 0 && !pendingCodeWidget)
+                  }
                   className="px-6 py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-black text-xs transition-all shrink-0 flex items-center gap-1.5 shadow-[0_0_15px_rgba(0,229,255,0.25)]"
                 >
                   <span>ارسال پاسخ</span>
@@ -910,6 +1052,15 @@ export const AdminChatTab: React.FC<AdminChatTabProps> = ({
           </button>
         </div>
       )}
+
+      {/* پنجره طراحی و ارسال خروجی زنده HTML / CSS / JS در چت */}
+      <ChatCodeWidgetModal
+        isOpen={isCodeModalOpen}
+        initialWidget={pendingCodeWidget}
+        onClose={() => setIsCodeModalOpen(false)}
+        onAttach={(widget) => setPendingCodeWidget(widget)}
+        onSendDirect={selectedThreadId ? handleDirectSendCodeWidget : undefined}
+      />
     </div>
   );
 };

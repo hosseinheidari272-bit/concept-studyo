@@ -10,6 +10,20 @@
       "createdAt": "2026-10-21T18:59:27.931Z",
       "coins": 0,
       "coinSignature": "a21077fce1229ec90f020885be1d85d2413a3eaf05ae50e7b122333425b170f4"
+    },
+    {
+      "username": "test_widget_user",
+      "passwordHash": "d25c8ab5244b69d8bf2b54626b5134237ee49615630316d1c77c592187dd551cc716f0d75da7a9486787d5227b3d08211463b6383a5411a1ed69ca2f325c1bef",
+      "salt": "6e6f3bd8be08ea4bcd4346825f5871ae",
+      "fullName": "کاربر تست جدول",
+      "phone": "09123456789",
+      "role": "client",
+      "id": "usr_f4c4a87f",
+      "coins": 0,
+      "coinEnabled": false,
+      "codeWidgetEnabled": false,
+      "coinSignature": "af02152b8ec7a80189d69930492b5918c93cdb1067ec20379c01862dd4daf1d6",
+      "createdAt": "2026-11-15T14:51:42.063Z"
     }
   ],
   "services": [
@@ -423,9 +437,71 @@
       "role": "admin",
       "createdAt": "2026-10-31T16:08:00.762Z",
       "expiresAt": "2027-10-31T16:08:00.787Z"
+    },
+    {
+      "token": "tok_47e9598b53acad0b3516e1af1d3a8819f8252962791bdd0740c2477268758f6e",
+      "userId": "usr_f4c4a87f",
+      "username": "test_widget_user",
+      "fullName": "کاربر تست جدول",
+      "phone": "09123456789",
+      "role": "client",
+      "createdAt": "2026-11-15T14:51:42.063Z",
+      "expiresAt": "2027-11-15T14:51:42.121Z"
+    },
+    {
+      "token": "tok_9e4f2398f4d7343000cead03da8205209760a4fcd090e924e2b24b5a6385de59",
+      "userId": "admin-root",
+      "username": "admin",
+      "fullName": "مدیر ارشد استودیو",
+      "role": "admin",
+      "createdAt": "2026-11-15T14:51:44.789Z",
+      "expiresAt": "2027-11-15T14:54:21.178Z"
+    },
+    {
+      "token": "tok_6bd8db27715438bd142f8647b1c156acda8f3f2db3e6381a969a72a2f0fb1d0d",
+      "userId": "usr_f4c4a87f",
+      "username": "test_widget_user",
+      "fullName": "کاربر تست جدول",
+      "phone": "09123456789",
+      "role": "client",
+      "createdAt": "2026-11-15T14:53:26.710Z",
+      "expiresAt": "2027-11-15T14:53:26.728Z"
+    },
+    {
+      "token": "tok_5f291fd5b96cc6998c6b0214cf41b33856980c3f9695e026f49e1e90aa9991fc",
+      "userId": "usr_f4c4a87f",
+      "username": "test_widget_user",
+      "fullName": "کاربر تست جدول",
+      "phone": "09123456789",
+      "role": "client",
+      "createdAt": "2026-11-15T14:54:21.450Z",
+      "expiresAt": "2027-11-15T14:54:21.450Z"
     }
   ],
   "threads": [
+    {
+      "id": "thr_a39166c3",
+      "userId": "usr_f4c4a87f",
+      "customerName": "کاربر تست جدول",
+      "customerContact": "09123456789",
+      "subject": "استعلام جدول تعرفه اختصاصی",
+      "status": "open",
+      "allowUserCode": false,
+      "unreadByAdmin": 1,
+      "unreadByUser": 0,
+      "createdAt": "2026-11-15T14:53:26.729Z",
+      "updatedAt": "2026-11-15T14:53:26.729Z",
+      "messages": [
+        {
+          "id": "msg_5a6fd5cc",
+          "senderRole": "user",
+          "senderName": "کاربر تست جدول",
+          "text": "سلام، لطفاً جدول مقایسه‌ای پکیج‌ها را بفرستید.",
+          "timestamp": "2026-11-15T14:53:26.729Z",
+          "read": false
+        }
+      ]
+    },
     {
       "id": "thr_ee67eda9",
       "userId": "usr_5c478883",

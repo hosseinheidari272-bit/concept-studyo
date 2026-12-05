@@ -25,10 +25,10 @@ export const Footer: React.FC<FooterProps> = ({
   return (
     <footer
       id="about"
-      className={`relative z-10 mt-12 sm:mt-16 pt-10 sm:pt-12 pb-14 border-t transition-colors ${
+      className={`relative z-10 mt-12 sm:mt-16 pt-10 sm:pt-12 pb-14 border-t backdrop-blur-md transition-colors ${
         isLight
-          ? 'border-slate-200/90 bg-white/95 text-slate-700'
-          : 'border-slate-800/90 bg-[#060A14]/95 text-slate-200'
+          ? 'border-slate-200/90 bg-white/80 text-slate-700'
+          : 'border-slate-800/80 bg-[#060A14]/75 text-slate-200'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6">

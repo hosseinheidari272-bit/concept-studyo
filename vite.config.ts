@@ -18,11 +18,19 @@ export default defineConfig(() => {
       sourcemap: false,
       rollupOptions: {
         output: {
-          entryFileNames: 'assets/app.js',
-          chunkFileNames: 'assets/[name].js',
+          entryFileNames: 'assets/app-[hash].js',
+          chunkFileNames: 'assets/[name]-[hash].js',
+          manualChunks: (id) => {
+            if (id.includes('node_modules/three')) {
+              return 'vendor-three';
+            }
+            if (id.includes('node_modules/react')) {
+              return 'vendor-react';
+            }
+          },
           assetFileNames: (assetInfo) => {
             if (assetInfo.name && assetInfo.name.endsWith('.css')) {
-              return 'assets/app.css';
+              return 'assets/app-[hash].css';
             }
             return 'assets/[name].[ext]';
           },

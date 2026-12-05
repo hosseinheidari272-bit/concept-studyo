@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
-import { ChatThread, ChatAttachment } from '../types';
+import { ChatThread, ChatAttachment, ChatCodeWidget } from '../types';
 import { toPersianDigits } from '../utils/persianDate';
 import { apiFetch as fetch } from '../utils/offlineApiBridge';
 import {
@@ -9,6 +9,7 @@ import {
   validateIranianMobileDetailed,
   PHONE_VERIFICATION_RULES,
 } from '../utils/phoneUtils';
+import { canUserSendCodeWidget } from '../utils/codeWidgetUtils';
 import {
   CHAT_ACCEPT_TYPES,
   ChatMessageAttachments,
@@ -16,6 +17,11 @@ import {
   VoiceRecorderButton,
   uploadChatAttachmentFile,
 } from './ChatAttachmentView';
+import {
+  ChatCodeWidgetOutput,
+  ChatCodeWidgetModal,
+  PendingCodeWidgetPreview,
+} from './ChatCodeWidgetView';
 
 interface UserChatModalProps {
   isOpen: boolean;
@@ -39,6 +45,8 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [replyText, setReplyText] = useState('');
   const [pendingAttachments, setPendingAttachments] = useState<ChatAttachment[]>([]);
+  const [pendingCodeWidget, setPendingCodeWidget] = useState<ChatCodeWidget | null>(null);
+  const [isCodeModalOpen, setIsCodeModalOpen] = useState(false);
   const [previewImageUrl, setPreviewImageUrl] = useState<string | null>(null);
 
   // حالت فرم درخواست جدید
@@ -131,6 +139,7 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
                 prev &&
                 prev.id === updated.id &&
                 prev.status === updated.status &&
+                Boolean(prev.allowUserCode) === Boolean(updated.allowUserCode) &&
                 prev.messages.length === updated.messages.length &&
                 prev.updatedAt === updated.updatedAt
               ) {
@@ -314,10 +323,21 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
     }
   };
 
+  const userCanSendCode = canUserSendCodeWidget({
+    role: user?.role || 'guest',
+    threadAllowUserCode: Boolean(selectedThread?.allowUserCode),
+    userCodeWidgetEnabled: Boolean(user?.codeWidgetEnabled),
+  });
+
   // ارسال پیام جدید در گفت‌وگوی جاری
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedThread || (!replyText.trim() && pendingAttachments.length === 0) || isSending) return;
+    if (
+      !selectedThread ||
+      (!replyText.trim() && pendingAttachments.length === 0 && !pendingCodeWidget) ||
+      isSending
+    )
+      return;
 
     setIsSending(true);
     setErrorMsg('');
@@ -331,6 +351,7 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
         body: JSON.stringify({
           text: replyText.trim(),
           attachments: pendingAttachments,
+          codeWidget: pendingCodeWidget || undefined,
         }),
       });
 
@@ -339,6 +360,7 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
         setSelectedThread(data.thread);
         setReplyText('');
         setPendingAttachments([]);
+        setPendingCodeWidget(null);
         isNearBottomRef.current = true;
         setShowScrollBottomBtn(false);
         fetchThreads();
@@ -349,6 +371,48 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
       }
     } catch {
       setErrorMsg('خطا در ارسال پیام. لطفاً دوباره تلاش کنید.');
+    } finally {
+      setIsSending(false);
+    }
+  };
+
+  const handleDirectSendCodeWidget = async (widget: ChatCodeWidget) => {
+    if (!selectedThread || isSending) {
+      setPendingCodeWidget(widget);
+      return;
+    }
+    setIsSending(true);
+    setErrorMsg('');
+    try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (token) headers['Authorization'] = `Bearer ${token}`;
+
+      const res = await fetch(`/api/chat/threads/${selectedThread.id}/messages`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          text: replyText.trim(),
+          attachments: pendingAttachments,
+          codeWidget: widget,
+        }),
+      });
+
+      if (res.ok) {
+        const data = await res.json();
+        setSelectedThread(data.thread);
+        setReplyText('');
+        setPendingAttachments([]);
+        setPendingCodeWidget(null);
+        isNearBottomRef.current = true;
+        setShowScrollBottomBtn(false);
+        fetchThreads();
+        setTimeout(() => scrollToBottom('smooth'), 50);
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setErrorMsg(err.error || 'خطا در ارسال خروجی تعاملی');
+      }
+    } catch {
+      setErrorMsg('خطا در ارسال خروجی تعاملی.');
     } finally {
       setIsSending(false);
     }
@@ -870,6 +934,13 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
                 >
                   {selectedThread.messages.map((msg) => {
                     const isAdmin = msg.senderRole === 'admin';
+                    const hasCodeWidget = Boolean(msg.codeWidget && msg.codeWidget.html);
+                    const defaultWidgetCaption = msg.codeWidget
+                      ? `📊 ${msg.codeWidget.title || 'خروجی تعاملی استودیو'}`
+                      : '';
+                    const showCaptionText =
+                      msg.text && (!hasCodeWidget || msg.text.trim() !== defaultWidgetCaption.trim());
+
                     return (
                       <div
                         key={msg.id}
@@ -892,7 +963,9 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
                         </div>
 
                         <div
-                          className={`max-w-[85%] rounded-2xl p-3.5 text-xs sm:text-sm leading-relaxed space-y-2 ${
+                          className={`${
+                            hasCodeWidget ? 'w-full max-w-[96%] sm:max-w-[92%]' : 'max-w-[85%]'
+                          } rounded-2xl p-3.5 text-xs sm:text-sm leading-relaxed space-y-2 ${
                             isAdmin
                               ? 'bg-[#121E33] border border-cyan-500/30 text-cyan-50 shadow-[0_4px_15px_rgba(0,180,255,0.08)] rounded-tr-none'
                               : 'bg-slate-800 border border-slate-700 text-slate-100 rounded-tl-none'
@@ -905,7 +978,10 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
                               isDarkBubble={true}
                             />
                           )}
-                          {msg.text && <p className="whitespace-pre-wrap">{msg.text}</p>}
+                          {showCaptionText && <p className="whitespace-pre-wrap">{msg.text}</p>}
+                          {hasCodeWidget && msg.codeWidget && (
+                            <ChatCodeWidgetOutput widget={msg.codeWidget} messageId={msg.id} />
+                          )}
                         </div>
                       </div>
                     );
@@ -931,15 +1007,23 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
                 )}
               </div>
 
-              {/* کادر ارسال پاسخ همراه با دکمه ضبط ویس و پیوست فایل/تصویر/ویدیو */}
+              {/* کادر ارسال پاسخ همراه با دکمه ضبط ویس، پیوست فایل/تصویر/ویدیو و در صورت فعال بودن توسط مدیریت، ارسال کد */}
               {selectedThread.status === 'open' ? (
                 <div className="pt-2 border-t border-slate-800 space-y-2">
+                  {pendingCodeWidget && (
+                    <PendingCodeWidgetPreview
+                      widget={pendingCodeWidget}
+                      onEdit={() => setIsCodeModalOpen(true)}
+                      onRemove={() => setPendingCodeWidget(null)}
+                    />
+                  )}
+
                   <PendingAttachmentsPreview
                     attachments={pendingAttachments}
                     onRemove={handleRemoveAttachment}
                   />
 
-                  <form onSubmit={handleSendMessage} className="flex items-center gap-1.5 sm:gap-2">
+                  <form onSubmit={handleSendMessage} className="flex items-center gap-1.5 sm:gap-2 flex-wrap sm:flex-nowrap">
                     <input
                       ref={fileInputRef}
                       type="file"
@@ -971,16 +1055,33 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
                       onError={(msg) => setErrorMsg(msg)}
                     />
 
+                    {userCanSendCode && (
+                      <button
+                        type="button"
+                        data-testid="user-open-code-widget-btn"
+                        onClick={() => setIsCodeModalOpen(true)}
+                        title="ارسال جدول یا خروجی تعاملی (HTML / CSS / JS)"
+                        className="px-2.5 py-2.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-300 text-xs font-black transition-all shrink-0 flex items-center gap-1"
+                      >
+                        <span className="font-mono text-[11px]">{'</>'}</span>
+                        <span className="hidden sm:inline">کد / جدول</span>
+                      </button>
+                    )}
+
                     <input
                       type="text"
                       value={replyText}
                       onChange={(e) => setReplyText(e.target.value)}
                       placeholder="پیام بنویسید یا ویس و فایل ارسال کنید..."
-                      className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-[#0D1524] border border-slate-700 focus:border-cyan-400 text-sm text-white placeholder-slate-500 outline-none transition-colors"
+                      className="flex-1 min-w-[140px] px-3.5 py-2.5 rounded-xl bg-[#0D1524] border border-slate-700 focus:border-cyan-400 text-sm text-white placeholder-slate-500 outline-none transition-colors"
                     />
                     <button
                       type="submit"
-                      disabled={isSending || isUploadingMedia || (!replyText.trim() && pendingAttachments.length === 0)}
+                      disabled={
+                        isSending ||
+                        isUploadingMedia ||
+                        (!replyText.trim() && pendingAttachments.length === 0 && !pendingCodeWidget)
+                      }
                       className="px-4 sm:px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-bold text-xs transition-colors shrink-0 flex items-center gap-1.5"
                     >
                       <span>ارسال</span>
@@ -1109,6 +1210,16 @@ export const UserChatModal: React.FC<UserChatModalProps> = ({
             ✕
           </button>
         </div>
+      )}
+
+      {userCanSendCode && (
+        <ChatCodeWidgetModal
+          isOpen={isCodeModalOpen}
+          initialWidget={pendingCodeWidget}
+          onClose={() => setIsCodeModalOpen(false)}
+          onAttach={(widget) => setPendingCodeWidget(widget)}
+          onSendDirect={selectedThread ? handleDirectSendCodeWidget : undefined}
+        />
       )}
     </div>
   );

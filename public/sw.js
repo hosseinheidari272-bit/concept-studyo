@@ -1,4 +1,4 @@
-const CACHE_NAME = 'concept-studio-offline-v2';
+const CACHE_NAME = 'concept-studio-offline-v4';
 
 const CORE_ASSETS = [
   './',

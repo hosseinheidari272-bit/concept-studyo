@@ -205,10 +205,10 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ onOpenChat }) => {
       {/* نوار شاخص‌های اجرایی استودیو همراه با کنتراست واضح */}
       <ScrollReveal initialVisible delay={0.2} direction="down" distance={15} className="max-w-5xl mx-auto px-4">
         <div
-          className={`grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 p-4 sm:p-5 rounded-3xl border backdrop-blur-xl transition-colors ${
+          className={`grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 p-4 sm:p-5 rounded-3xl border backdrop-blur-md transition-colors ${
             isLight
-              ? 'bg-white/95 border-emerald-100 shadow-[0_18px_45px_rgba(15,23,42,0.07)]'
-              : 'bg-[#060D14]/90 border-slate-800/90 shadow-[0_15px_40px_rgba(0,0,0,0.45)]'
+              ? 'bg-white/78 border-emerald-200/80 shadow-[0_18px_45px_rgba(15,23,42,0.07)]'
+              : 'bg-[#060D14]/70 border-slate-800/80 shadow-[0_15px_40px_rgba(0,0,0,0.45)]'
           }`}
         >
           {metrics.map((m, idx) => {

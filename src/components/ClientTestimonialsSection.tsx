@@ -303,10 +303,10 @@ export const ClientTestimonialsSection: React.FC = () => {
           <ScrollReveal key={item.id} delay={idx * 0.08} direction="up" distance={22}>
             <div
               data-cursor-interactive="true"
-              className={`interactive-card-lift h-full p-5 sm:p-6 rounded-2xl border flex flex-col justify-between backdrop-blur-xl group ${
+              className={`interactive-card-lift h-full p-5 sm:p-6 rounded-2xl border flex flex-col justify-between backdrop-blur-md group ${
                 isLight
-                  ? 'bg-white border-slate-200/95 hover:border-sky-400 shadow-[0_10px_30px_rgba(15,23,42,0.04)] hover:shadow-[0_16px_38px_rgba(2,132,199,0.14)]'
-                  : 'bg-[#090F1E]/95 border-slate-800/90 hover:border-cyan-400/50 hover:shadow-[0_12px_35px_rgba(0,0,0,0.45)]'
+                  ? 'bg-white/78 border-slate-200/90 hover:border-sky-400 shadow-[0_10px_30px_rgba(15,23,42,0.04)] hover:shadow-[0_16px_38px_rgba(2,132,199,0.14)]'
+                  : 'bg-[#090F1E]/72 border-slate-800/80 hover:border-cyan-400/50 hover:shadow-[0_12px_35px_rgba(0,0,0,0.45)]'
               }`}
             >
               <div>

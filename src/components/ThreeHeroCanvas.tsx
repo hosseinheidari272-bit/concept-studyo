@@ -1,6 +1,8 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { useTheme } from '../context/ThemeContext';
+
+const SHARED_TEXTURE_CACHE = new Map<string, THREE.CanvasTexture>();
 
 interface MoonObject {
   pivot: THREE.Group;
@@ -22,11 +24,14 @@ interface PlanetObject {
   moons: MoonObject[];
 }
 
-// ایجاد تکسچر رویه‌ای برای سطح خورشید
+// ایجاد تکسچر رویه‌ای بهینه‌شده با کش حافظه برای سطح خورشید
 function createSunSurfaceTexture(): THREE.CanvasTexture {
+  const cached = SHARED_TEXTURE_CACHE.get('sun_surface');
+  if (cached) return cached;
+
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 256;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
 
   const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
@@ -38,11 +43,11 @@ function createSunSurfaceTexture(): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // گرانول‌های پلاسمایی خورشیدی
-  for (let i = 0; i < 220; i++) {
+  // گرانول‌های پلاسمایی خورشیدی (بهینه‌شده برای رندر فوق‌سریع)
+  for (let i = 0; i < 85; i++) {
     const x = Math.random() * canvas.width;
     const y = Math.random() * canvas.height;
-    const r = 4 + Math.random() * 24;
+    const r = 3 + Math.random() * 14;
     const g = ctx.createRadialGradient(x, y, 0, x, y, r);
     if (i % 2 === 0) {
       g.addColorStop(0, 'rgba(255, 255, 240, 0.45)');
@@ -61,19 +66,24 @@ function createSunSurfaceTexture(): THREE.CanvasTexture {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
+  SHARED_TEXTURE_CACHE.set('sun_surface', texture);
   return texture;
 }
 
 // ایجاد تکسچر هاله درخشان خورشید (مناسب برای هر دو تم روشن و تاریک)
 function createSunGlowTexture(isLightMode: boolean): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const cx = 128;
-  const cy = 128;
+  const cacheKey = isLightMode ? 'sun_glow_light' : 'sun_glow_dark';
+  const cached = SHARED_TEXTURE_CACHE.get(cacheKey);
+  if (cached) return cached;
 
-  const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 126);
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const cx = 96;
+  const cy = 96;
+
+  const grad = ctx.createRadialGradient(cx, cy, 6, cx, cy, 94);
   if (isLightMode) {
     grad.addColorStop(0, 'rgba(251, 191, 36, 0.95)');
     grad.addColorStop(0.24, 'rgba(245, 158, 11, 0.55)');
@@ -88,21 +98,28 @@ function createSunGlowTexture(isLightMode: boolean): THREE.CanvasTexture {
   }
 
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 192, 192);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  SHARED_TEXTURE_CACHE.set(cacheKey, texture);
   return texture;
 }
 
-// ایجاد تکسچر رویه‌ای برای سیارات و قمرها
+// ایجاد تکسچر رویه‌ای با کش دائمی برای سیارات و قمرها
 function createPlanetTexture(
   type: 'mercury' | 'venus' | 'earth' | 'mars' | 'jupiter' | 'saturn' | 'moon',
 ): THREE.CanvasTexture {
+  const cacheKey = `planet_${type}`;
+  const cached = SHARED_TEXTURE_CACHE.get(cacheKey);
+  if (cached) return cached;
+
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
+  canvas.width = 256;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
+  const sx = 0.5;
+  const sy = 0.5;
 
   if (type === 'mercury' || type === 'moon') {
     const base = type === 'moon' ? '#cbd5e1' : '#94a3b8';
@@ -111,10 +128,10 @@ function createPlanetTexture(
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // ناهمواری‌ها و دهانه‌های برخوردی قمر و عطارد
-    for (let i = 0; i < 140; i++) {
+    for (let i = 0; i < 60; i++) {
       const x = Math.random() * canvas.width;
       const y = Math.random() * canvas.height;
-      const r = 3 + Math.random() * 20;
+      const r = 2 + Math.random() * 11;
       const g = ctx.createRadialGradient(x, y, r * 0.15, x, y, r);
       g.addColorStop(0, dark);
       g.addColorStop(0.75, 'rgba(71, 85, 105, 0.35)');
@@ -152,14 +169,14 @@ function createPlanetTexture(
 
     // قاره‌ها و پوشش گیاهی
     const continents = [
-      { x: 110, y: 95, rx: 58, ry: 34, color: '#10b981' },
-      { x: 155, y: 150, rx: 36, ry: 42, color: '#059669' },
-      { x: 280, y: 85, rx: 75, ry: 36, color: '#34d399' },
-      { x: 320, y: 138, rx: 45, ry: 38, color: '#d97706' },
-      { x: 420, y: 170, rx: 38, ry: 24, color: '#10b981' },
+      { x: 110 * sx, y: 95 * sy, rx: 58 * sx, ry: 34 * sy, color: '#10b981' },
+      { x: 155 * sx, y: 150 * sy, rx: 36 * sx, ry: 42 * sy, color: '#059669' },
+      { x: 280 * sx, y: 85 * sy, rx: 75 * sx, ry: 36 * sy, color: '#34d399' },
+      { x: 320 * sx, y: 138 * sy, rx: 45 * sx, ry: 38 * sy, color: '#d97706' },
+      { x: 420 * sx, y: 170 * sy, rx: 38 * sx, ry: 24 * sy, color: '#10b981' },
     ];
     continents.forEach((c) => {
-      const g = ctx.createRadialGradient(c.x, c.y, 4, c.x, c.y, Math.max(c.rx, c.ry));
+      const g = ctx.createRadialGradient(c.x, c.y, 2, c.x, c.y, Math.max(c.rx, c.ry));
       g.addColorStop(0, c.color);
       g.addColorStop(0.7, '#047857');
       g.addColorStop(1, 'rgba(3, 105, 161, 0)');
@@ -170,14 +187,14 @@ function createPlanetTexture(
     });
 
     // رگه‌های ابر سفید
-    for (let i = 0; i < 45; i++) {
+    for (let i = 0; i < 24; i++) {
       ctx.fillStyle = 'rgba(255, 255, 255, 0.32)';
       ctx.beginPath();
       ctx.ellipse(
         Math.random() * canvas.width,
-        20 + Math.random() * (canvas.height - 40),
-        18 + Math.random() * 45,
-        3 + Math.random() * 7,
+        10 + Math.random() * (canvas.height - 20),
+        10 + Math.random() * 24,
+        2 + Math.random() * 4,
         0.1,
         0,
         Math.PI * 2,
@@ -194,11 +211,11 @@ function createPlanetTexture(
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    for (let i = 0; i < 70; i++) {
+    for (let i = 0; i < 35; i++) {
       const x = Math.random() * canvas.width;
-      const y = 24 + Math.random() * (canvas.height - 48);
-      const r = 8 + Math.random() * 28;
-      const g = ctx.createRadialGradient(x, y, 2, x, y, r);
+      const y = 12 + Math.random() * (canvas.height - 24);
+      const r = 4 + Math.random() * 14;
+      const g = ctx.createRadialGradient(x, y, 1, x, y, r);
       g.addColorStop(0, 'rgba(124, 45, 18, 0.55)');
       g.addColorStop(1, 'rgba(194, 65, 12, 0)');
       ctx.fillStyle = g;
@@ -227,13 +244,13 @@ function createPlanetTexture(
     });
 
     // لکه سرخ بزرگ مشتری
-    const spotGrad = ctx.createRadialGradient(310, 155, 4, 310, 155, 32);
+    const spotGrad = ctx.createRadialGradient(155, 78, 2, 155, 78, 16);
     spotGrad.addColorStop(0, '#ef4444');
     spotGrad.addColorStop(0.6, '#c2410c');
     spotGrad.addColorStop(1, 'rgba(194, 65, 12, 0)');
     ctx.fillStyle = spotGrad;
     ctx.beginPath();
-    ctx.ellipse(310, 155, 34, 18, 0, 0, Math.PI * 2);
+    ctx.ellipse(155, 78, 17, 9, 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (type === 'saturn') {
     const grad = ctx.createLinearGradient(0, 0, 0, canvas.height);
@@ -250,19 +267,23 @@ function createPlanetTexture(
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  SHARED_TEXTURE_CACHE.set(cacheKey, texture);
   return texture;
 }
 
 // ایجاد تکسچر حلقه‌های زحل
 function createSaturnRingTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const cx = 128;
-  const cy = 128;
+  const cached = SHARED_TEXTURE_CACHE.get('saturn_ring');
+  if (cached) return cached;
 
-  const grad = ctx.createRadialGradient(cx, cy, 48, cx, cy, 124);
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  const cx = 96;
+  const cy = 96;
+
+  const grad = ctx.createRadialGradient(cx, cy, 36, cx, cy, 93);
   grad.addColorStop(0, 'rgba(254, 240, 138, 0)');
   grad.addColorStop(0.15, 'rgba(253, 224, 71, 0.35)');
   grad.addColorStop(0.38, 'rgba(250, 204, 21, 0.82)');
@@ -272,23 +293,28 @@ function createSaturnRingTexture(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(56, 189, 248, 0)');
 
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 192, 192);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  SHARED_TEXTURE_CACHE.set('saturn_ring', texture);
   return texture;
 }
 
-// ایجاد تکسچرهای سحابی کیهانی زمردی، یشمی و فیروزه‌ای برای رفع تیرگی و جان بخشیدن به فضا
+// ایجاد تکسچرهای سحابی کیهانی زمردی، یشمی و فیروزه‌ای با کش اشتراکی (بدون بازتولید تکراری)
 function createNebulaTexture(isLightMode: boolean, colorVariant: 'emerald' | 'jade' | 'cyan'): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 384;
-  canvas.height = 384;
-  const ctx = canvas.getContext('2d')!;
-  const cx = 192;
-  const cy = 192;
+  const cacheKey = `nebula_${isLightMode ? 'light' : 'dark'}_${colorVariant}`;
+  const cached = SHARED_TEXTURE_CACHE.get(cacheKey);
+  if (cached) return cached;
 
-  const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, 185);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const cx = 128;
+  const cy = 128;
+
+  const grad = ctx.createRadialGradient(cx, cy, 8, cx, cy, 124);
   if (isLightMode) {
     if (colorVariant === 'emerald') {
       grad.addColorStop(0, 'rgba(16, 185, 129, 0.24)');
@@ -325,10 +351,11 @@ function createNebulaTexture(isLightMode: boolean, colorVariant: 'emerald' | 'ja
   }
 
   ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 384, 384);
+  ctx.fillRect(0, 0, 256, 256);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  SHARED_TEXTURE_CACHE.set(cacheKey, texture);
   return texture;
 }
 
@@ -336,6 +363,7 @@ export const ThreeHeroCanvas: React.FC = () => {
   const mountRef = useRef<HTMLDivElement>(null);
   const { isLight } = useTheme();
   const isLightRef = useRef(isLight);
+  const [isCanvasReady, setIsCanvasReady] = useState(false);
 
   // رفرنس‌های صحنه برای آپدیت آنی هنگام تغییر تم روشن/تاریک
   const sceneRefs = useRef<{
@@ -457,14 +485,19 @@ export const ThreeHeroCanvas: React.FC = () => {
     const container = mountRef.current;
     if (!container) return;
 
-    const width = container.clientWidth || window.innerWidth;
-    const height = container.clientHeight || 740;
-    const isMobileDevice =
-      width < 768 ||
-      (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
-    const prefersReducedMotion =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let cleanupFn: (() => void) | null = null;
+    let cancelledBeforeStart = false;
+
+    const initScene = () => {
+      if (cancelledBeforeStart || !mountRef.current) return;
+      const width = container.clientWidth || window.innerWidth;
+      const height = container.clientHeight || 740;
+      const isMobileDevice =
+        width < 768 ||
+        (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches);
+      const prefersReducedMotion =
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const scene = new THREE.Scene();
 
@@ -547,7 +580,7 @@ export const ThreeHeroCanvas: React.FC = () => {
     const glowTexLight = createSunGlowTexture(true);
     disposableTextures.push(sunTex, glowTexDark, glowTexLight);
 
-    const sunGeo = new THREE.SphereGeometry(1.55, 48, 48);
+    const sunGeo = new THREE.SphereGeometry(1.55, 32, 32);
     disposableGeometries.push(sunGeo);
     const sunCoreMat = new THREE.MeshBasicMaterial({
       map: sunTex,
@@ -770,18 +803,16 @@ export const ThreeHeroCanvas: React.FC = () => {
       tiltGroup.rotation.z = cfg.tilt;
       orbitGroup.add(tiltGroup);
 
-      // بدنه سیاره با MeshStandardMaterial تا سمت رو به خورشید روشن و سمت پشت در سایه قرار بگیرد
+      // بدنه سیاره با MeshLambertMaterial برای کامپایل آنی شیدر بدون مکث و حفظ سایه‌روشن طبیعی سمت خورشید
       const planetTex = createPlanetTexture(cfg.type);
       disposableTextures.push(planetTex);
 
-      const sphereSegments = isMobileDevice ? 22 : 36;
+      const sphereSegments = isMobileDevice ? 18 : 24;
       const planetGeo = new THREE.SphereGeometry(cfg.radius, sphereSegments, sphereSegments);
       disposableGeometries.push(planetGeo);
 
-      const planetMat = new THREE.MeshStandardMaterial({
+      const planetMat = new THREE.MeshLambertMaterial({
         map: planetTex,
-        roughness: cfg.roughness,
-        metalness: cfg.metalness,
       });
       disposableMaterials.push(planetMat);
 
@@ -791,7 +822,7 @@ export const ThreeHeroCanvas: React.FC = () => {
       // لایه اتمسفر ظریف برای زمین، زهره و مشتری
       let atmosphereMesh: THREE.Mesh | undefined;
       if (cfg.atmosphereColor) {
-        const atmoGeo = new THREE.SphereGeometry(cfg.radius * 1.09, isMobileDevice ? 18 : 28, isMobileDevice ? 18 : 28);
+        const atmoGeo = new THREE.SphereGeometry(cfg.radius * 1.09, isMobileDevice ? 16 : 24, isMobileDevice ? 16 : 24);
         disposableGeometries.push(atmoGeo);
         const atmoMat = new THREE.MeshBasicMaterial({
           color: cfg.atmosphereColor,
@@ -810,7 +841,7 @@ export const ThreeHeroCanvas: React.FC = () => {
         const ringTex = createSaturnRingTexture();
         disposableTextures.push(ringTex);
 
-        const ringGeo = new THREE.RingGeometry(cfg.radius * 1.35, cfg.radius * 2.55, isMobileDevice ? 40 : 64);
+        const ringGeo = new THREE.RingGeometry(cfg.radius * 1.35, cfg.radius * 2.55, isMobileDevice ? 36 : 56);
         // تنظیم UV حلقه‌ها به صورت شعاعی برای تکسچر دایره‌ای
         const pos = ringGeo.attributes.position;
         const uv = ringGeo.attributes.uv;
@@ -822,13 +853,11 @@ export const ThreeHeroCanvas: React.FC = () => {
         }
         disposableGeometries.push(ringGeo);
 
-        const ringMat = new THREE.MeshStandardMaterial({
+        const ringMat = new THREE.MeshLambertMaterial({
           map: ringTex,
           side: THREE.DoubleSide,
           transparent: true,
           opacity: 0.9,
-          roughness: 0.5,
-          metalness: 0.1,
         });
         disposableMaterials.push(ringMat);
 
@@ -846,14 +875,12 @@ export const ThreeHeroCanvas: React.FC = () => {
         // قمرها را مستقیماً به محل سیاره وصل می‌کنیم تا به دور آن بچرخند
         tiltGroup.add(moonPivot);
 
-        const moonGeo = new THREE.SphereGeometry(mCfg.radius, isMobileDevice ? 16 : 24, isMobileDevice ? 16 : 24);
+        const moonGeo = new THREE.SphereGeometry(mCfg.radius, isMobileDevice ? 14 : 20, isMobileDevice ? 14 : 20);
         disposableGeometries.push(moonGeo);
 
-        const moonMat = new THREE.MeshStandardMaterial({
+        const moonMat = new THREE.MeshLambertMaterial({
           map: moonSharedTex,
           color: mCfg.color,
-          roughness: 0.82,
-          metalness: 0.08,
         });
         disposableMaterials.push(moonMat);
 
@@ -1125,6 +1152,7 @@ export const ThreeHeroCanvas: React.FC = () => {
     };
 
     animate();
+    setIsCanvasReady(true);
 
     const handleResize = () => {
       if (!container) return;
@@ -1142,9 +1170,11 @@ export const ThreeHeroCanvas: React.FC = () => {
     };
 
     window.addEventListener('resize', handleResize);
-    handleResize();
+    const initialZ = width < 640 ? 29.5 : 24.5;
+    camera.position.z = initialZ;
+    camera.updateProjectionMatrix();
 
-    return () => {
+    cleanupFn = () => {
       isCancelled = true;
       cancelAnimationFrame(animationFrameId);
       if (frameTimeoutId) clearTimeout(frameTimeoutId);
@@ -1153,8 +1183,31 @@ export const ThreeHeroCanvas: React.FC = () => {
       window.removeEventListener('scroll', onScroll);
       disposableGeometries.forEach((g) => g.dispose());
       disposableMaterials.forEach((m) => m.dispose());
-      disposableTextures.forEach((t) => t.dispose());
       renderer.dispose();
+    };
+    }; // end initScene
+
+    // اجرای صحنه سه‌بعدی در اولین زمان بیکار مرورگر بدون مسدودسازی رندر اولیه UI
+    const win = typeof window !== 'undefined' ? (window as Window & { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void }) : null;
+    let startHandle = 0;
+    let usedIdleCallback = false;
+    if (win && typeof win.requestIdleCallback === 'function') {
+      usedIdleCallback = true;
+      startHandle = win.requestIdleCallback(initScene, { timeout: 140 });
+    } else if (win && typeof win.requestAnimationFrame === 'function') {
+      startHandle = win.requestAnimationFrame(initScene);
+    } else {
+      startHandle = setTimeout(initScene, 0) as unknown as number;
+    }
+
+    return () => {
+      cancelledBeforeStart = true;
+      if (usedIdleCallback && win && typeof win.cancelIdleCallback === 'function') {
+        win.cancelIdleCallback(startHandle);
+      } else if (win && typeof win.cancelAnimationFrame === 'function') {
+        win.cancelAnimationFrame(startHandle);
+      }
+      if (cleanupFn) cleanupFn();
     };
   }, []);
 
@@ -1163,18 +1216,20 @@ export const ThreeHeroCanvas: React.FC = () => {
       className="fixed inset-0 pointer-events-none z-0 overflow-hidden"
       aria-hidden="true"
     >
-      {/* بوم سه‌بعدی منظومه شمسی پایدار در کل پیمایش صفحه */}
+      {/* بوم سه‌بعدی منظومه شمسی پایدار در کل پیمایش صفحه با ظهور نرم */}
       <div
         ref={mountRef}
-        className="w-full h-full"
+        className={`w-full h-full transition-opacity duration-500 ease-out ${
+          isCanvasReady ? 'opacity-100' : 'opacity-0'
+        }`}
       />
 
-      {/* هاله ملایم برای تضمین خوانایی ایده‌آل متن‌ها و کارت‌ها در طول کل اسکرول */}
+      {/* هاله ملایم و سبک برای خوانایی ایده‌آل متن‌ها و حفظ دید واضح کهکشان در تمام اسکرول */}
       <div
         className={`absolute inset-0 pointer-events-none transition-colors duration-500 ${
           isLight
-            ? 'bg-[radial-gradient(ellipse_65%_55%_at_50%_35%,rgba(248,250,252,0.48)_0%,rgba(248,250,252,0.22)_55%,rgba(248,250,252,0.62)_100%)]'
-            : 'bg-[radial-gradient(ellipse_65%_55%_at_50%_35%,rgba(4,7,13,0.48)_0%,rgba(4,7,13,0.18)_55%,rgba(4,7,13,0.65)_100%)]'
+            ? 'bg-[radial-gradient(ellipse_75%_65%_at_50%_40%,rgba(248,250,252,0.28)_0%,rgba(248,250,252,0.12)_55%,rgba(248,250,252,0.42)_100%)]'
+            : 'bg-[radial-gradient(ellipse_75%_65%_at_50%_40%,rgba(4,7,13,0.22)_0%,rgba(4,7,13,0.06)_55%,rgba(4,7,13,0.36)_100%)]'
         }`}
       />
     </div>

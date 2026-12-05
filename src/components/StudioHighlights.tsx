@@ -193,10 +193,10 @@ export const StudioHighlights: React.FC = () => {
                   setActiveCardIdx(null);
                   setActiveAnomaly(null);
                 }}
-                className={`interactive-card-lift relative h-full p-5 sm:p-6 rounded-2xl backdrop-blur-xl border group flex flex-col justify-between ${
+                className={`interactive-card-lift relative h-full p-5 sm:p-6 rounded-2xl backdrop-blur-md border group flex flex-col justify-between ${
                   isLight
-                    ? 'bg-white border-slate-200/95 hover:border-emerald-500/60 shadow-[0_10px_30px_rgba(15,23,42,0.05)] hover:shadow-[0_18px_40px_rgba(16,185,129,0.12)]'
-                    : 'bg-[#080E18]/95 border-slate-800/90 hover:border-emerald-500/50 shadow-[0_12px_35px_rgba(0,0,0,0.45)] hover:shadow-[0_18px_45px_rgba(16,185,129,0.18)]'
+                    ? 'bg-white/78 border-slate-200/90 hover:border-emerald-500/60 shadow-[0_10px_30px_rgba(15,23,42,0.05)] hover:shadow-[0_18px_40px_rgba(16,185,129,0.12)]'
+                    : 'bg-[#080E18]/72 border-slate-800/80 hover:border-emerald-500/50 shadow-[0_12px_35px_rgba(0,0,0,0.45)] hover:shadow-[0_18px_45px_rgba(16,185,129,0.18)]'
                 } ${isTriggered && activeAnomaly ? activeAnomaly.containerClass : ''}`}
               >
                 <div>

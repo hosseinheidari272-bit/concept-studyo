@@ -87,10 +87,10 @@ export const QuickEstimatorSection: React.FC<QuickEstimatorSectionProps> = ({
       {/* باکس دو ستونه محاسبه‌گر */}
       <ScrollReveal direction="up" distance={20}>
         <div
-          className={`p-5 sm:p-8 rounded-3xl border backdrop-blur-xl grid grid-cols-1 lg:grid-cols-12 gap-7 ${
+          className={`p-5 sm:p-8 rounded-3xl border backdrop-blur-md grid grid-cols-1 lg:grid-cols-12 gap-7 ${
             isLight
-              ? 'bg-white border-slate-200/95 shadow-[0_15px_40px_rgba(15,23,42,0.06)]'
-              : 'bg-[#080E1C]/95 border-slate-800 shadow-[0_20px_50px_rgba(0,0,0,0.55)]'
+              ? 'bg-white/78 border-slate-200/90 shadow-[0_15px_40px_rgba(15,23,42,0.06)]'
+              : 'bg-[#080E1C]/72 border-slate-800/80 shadow-[0_20px_50px_rgba(0,0,0,0.55)]'
           }`}
         >
           {/* ستون راست: انتخاب پارامترها */}

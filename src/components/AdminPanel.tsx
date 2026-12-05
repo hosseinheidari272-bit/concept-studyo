@@ -784,6 +784,33 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  // ۲.۹.۲. فعال‌سازی یا غیرفعال‌سازی دستی ارسال کد (HTML/CSS/JS) در چت برای کاربر انتخابی
+  const handleToggleUserCodeAccess = async (userId: string, currentStatus: boolean) => {
+    try {
+      const nextStatus = !currentStatus;
+      const res = await fetch(`/api/admin/users/${userId}/code-access`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ enabled: nextStatus }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        showNotification(
+          'success',
+          data.message || `امکان ارسال کد در چت برای این کاربر ${nextStatus ? 'فعال' : 'غیرفعال'} شد`
+        );
+        fetchData();
+      } else {
+        showNotification('error', data.error || 'خطا در تغییر مجوز ارسال کد کاربر');
+      }
+    } catch {
+      showNotification('error', 'خطای ارتباط با سرور');
+    }
+  };
+
   // ۲.۱۰. ذخیره تنظیمات تیتر تبلیغاتی زیر هدر (Promo Header Banner)
   const handleSavePromoBanner = async (customPromo?: PromoBannerSettings) => {
     setIsUpdatingSettings(true);
@@ -2605,6 +2632,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         <th className="p-3.5">شماره تماس / آیدی</th>
                         <th className="p-3.5">نقش</th>
                         <th className="p-3.5">وضعیت کوین (تکی)</th>
+                        <th className="p-3.5">ارسال کد در چت</th>
                         <th className="p-3.5">موجودی کوین</th>
                         <th className="p-3.5">تعداد سفارشات</th>
                         <th className="p-3.5">مجموع خرید</th>
@@ -2647,6 +2675,27 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             >
                               <span>{u.coinEnabled ? '✓ کوین فعال' : '○ غیرفعال'}</span>
                             </button>
+                          </td>
+                          <td className="p-3.5">
+                            {u.role === 'admin' ? (
+                              <span className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 inline-flex items-center gap-1">
+                                <span>✓ همیشه باز</span>
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleToggleUserCodeAccess(u.id, Boolean(u.codeWidgetEnabled))}
+                                title="باز یا بسته کردن دستی مجوز ارسال کد (HTML/CSS/JS) در چت برای این کاربر"
+                                className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all flex items-center gap-1 whitespace-nowrap active:scale-95 ${
+                                  u.codeWidgetEnabled
+                                    ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/60 shadow-[0_0_8px_rgba(34,211,238,0.25)]'
+                                    : 'bg-slate-900 text-slate-400 border-slate-800 hover:text-slate-200'
+                                }`}
+                              >
+                                <span className="font-mono text-[10px]">{'</>'}</span>
+                                <span>{u.codeWidgetEnabled ? '✓ کد باز' : '○ خاموش'}</span>
+                              </button>
+                            )}
                           </td>
                           <td className="p-3.5">
                             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#07090E] border border-amber-400/50 text-amber-300 font-black text-xs">
