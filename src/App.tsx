@@ -129,6 +129,21 @@ function AppContent() {
   const [chatInitialOrderId, setChatInitialOrderId] = useState<string | undefined>(undefined);
   const [chatInitialOrderTitle, setChatInitialOrderTitle] = useState<string | undefined>(undefined);
 
+  // بخش پیش‌فرض پنل کاربری (برای ورود مستقیم به پرداخت کارت‌به‌کارت یا تاریخچه پرداخت‌ها)
+  const [userPanelInitialSection, setUserPanelInitialSection] = useState<
+    'wallet' | 'card_to_card' | 'payment_history' | 'orders' | 'transactions' | 'profile'
+  >('wallet');
+  const [userPanelInitialOrderId, setUserPanelInitialOrderId] = useState<string | undefined>(undefined);
+
+  const openUserPanelSection = (
+    section: 'wallet' | 'card_to_card' | 'payment_history' | 'orders' | 'transactions' | 'profile' = 'wallet',
+    orderId?: string
+  ) => {
+    setUserPanelInitialSection(section);
+    setUserPanelInitialOrderId(orderId);
+    setActivePageView('user_panel');
+  };
+
   // دریافت لیست خدمات، قیمت‌ها، تنظیمات ضرب سکه و تیتر تبلیغاتی از سرور
   const fetchServices = async () => {
     try {
@@ -228,10 +243,13 @@ function AppContent() {
         <Suspense fallback={null}>
           <UserPanelPage
             coinSystem={coinSystem}
+            initialSection={userPanelInitialSection}
+            initialOrderId={userPanelInitialOrderId}
             onBackToSite={() => {
               if (window.location.search.includes('page=panel')) {
                 window.history.pushState({}, '', window.location.pathname || './');
               }
+              setUserPanelInitialOrderId(undefined);
               setActivePageView('home');
             }}
             onOpenChat={handleOpenChat}
@@ -290,7 +308,8 @@ function AppContent() {
         <TopBar
           onOpenChat={() => handleOpenChat()}
           onOpenOrderModal={() => handleOpenOrder(services[0] || studioServices[0])}
-          onOpenUserPanel={() => setActivePageView('user_panel')}
+          onOpenUserPanel={() => openUserPanelSection('wallet')}
+          onOpenPaymentHistory={() => openUserPanelSection('payment_history')}
           coinSystem={coinSystem}
           telegramUrl={telegramUrl}
           baleUrl={baleUrl}
@@ -418,8 +437,12 @@ function AppContent() {
             services={services}
             showPrices={showPrices}
             coinSystem={coinSystem}
-            onOpenUserPanel={() => setActivePageView('user_panel')}
+            onOpenUserPanel={() => openUserPanelSection('wallet')}
             onClose={handleCloseOrderModal}
+            onOpenCardToCardForOrder={(orderId) => {
+              handleCloseOrderModal();
+              openUserPanelSection('card_to_card', orderId);
+            }}
             onOpenChatForOrder={(orderId, orderTitle) => {
               handleCloseOrderModal();
               handleOpenChat(orderId, orderTitle);

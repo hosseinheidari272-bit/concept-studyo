@@ -131,6 +131,7 @@ export interface OrderItem {
   estimatedTotalToman?: number;
   quantity?: number;
   paymentMethod?: string;
+  paymentStatus?: 'unpaid' | 'pending_review' | 'paid';
   paidWithCoins?: boolean;
   coinsSpent?: number;
   description?: string;
@@ -141,6 +142,35 @@ export interface OrderItem {
   userId?: string;
   createdAt: string;
   completedAt?: string;
+}
+
+export type PaymentPurpose = 'coin_topup' | 'order_payment' | 'direct_payment';
+export type PaymentRequestStatus = 'pending' | 'approved' | 'rejected';
+
+export interface PaymentRequestItem {
+  id: string;
+  trackingCode: string;
+  userId: string;
+  username: string;
+  userFullName: string;
+  purpose: PaymentPurpose;
+  amountToman: number;
+  packageId?: string;
+  coinsRequested?: number;
+  orderId?: string;
+  orderTrackingCode?: string;
+  cardLast4?: string;
+  referenceCode?: string;
+  note?: string;
+  receiptFileId: string;
+  receiptUrl: string;
+  receiptMimeType?: string;
+  receiptFileName?: string;
+  status: PaymentRequestStatus;
+  adminNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
 }
 
 export interface AdminStats {
@@ -158,6 +188,7 @@ export interface AdminStats {
 
 export interface ChatAttachment {
   id?: string;
+  fileId?: string;
   url: string;
   type: 'image' | 'video' | 'audio' | 'file';
   name: string;

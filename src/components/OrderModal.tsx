@@ -19,6 +19,7 @@ interface OrderModalProps {
   onOpenUserPanel?: () => void;
   onClose: () => void;
   onOpenChatForOrder?: (orderId: string, orderTitle: string) => void;
+  onOpenCardToCardForOrder?: (orderId: string) => void;
 }
 
 export const OrderModal: React.FC<OrderModalProps> = ({
@@ -29,6 +30,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   onOpenUserPanel,
   onClose,
   onOpenChatForOrder,
+  onOpenCardToCardForOrder,
 }) => {
   const { user, token, refreshUser, openAuthModal } = useAuth();
 
@@ -57,6 +59,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [trackingCode, setTrackingCode] = useState('');
+  const [createdOrderId, setCreatedOrderId] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
 
   const checkPhoneExistence = async (rawPhone: string) => {
@@ -206,6 +209,7 @@ export const OrderModal: React.FC<OrderModalProps> = ({
       const data = await res.json();
       if (res.ok && data.order) {
         setTrackingCode(data.order.trackingCode);
+        setCreatedOrderId(data.order.id || '');
         setIsSubmitted(true);
         if (payWithCoins) {
           await refreshUser();
@@ -301,6 +305,16 @@ export const OrderModal: React.FC<OrderModalProps> = ({
               >
                 بازگشت به سایت
               </button>
+
+              {onOpenCardToCardForOrder && !payWithCoins && createdOrderId && (
+                <button
+                  onClick={() => onOpenCardToCardForOrder(createdOrderId)}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-yellow-500 hover:from-amber-300 hover:to-yellow-400 text-slate-950 font-black text-xs shadow-[0_0_20px_rgba(250,204,21,0.35)] flex items-center gap-2 transition-all transform active:scale-95"
+                >
+                  <span>💳</span>
+                  <span>پرداخت کارت‌به‌کارت این سفارش</span>
+                </button>
+              )}
 
               {onOpenChatForOrder && (
                 <button

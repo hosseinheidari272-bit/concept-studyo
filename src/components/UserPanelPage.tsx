@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
-import { CoinSystemSettings, CoinTransaction, OrderItem, PaymentGatewaySettings } from '../types';
+import { CoinSystemSettings, CoinTransaction, OrderItem, PaymentGatewaySettings, PaymentPurpose } from '../types';
 import { CoinEmblem, COIN_DESIGN_CATALOG } from './CoinBadge';
 import { WalletBannerSkeleton, CoinPackageSkeleton } from './LoadingSkeleton';
+import { CardToCardPaymentPage } from './CardToCardPaymentPage';
+import { PaymentHistoryView } from './PaymentHistoryView';
 import { formatPersianPrice, toPersianDigits } from '../utils/persianDate';
 import { apiFetch as fetch } from '../utils/offlineApiBridge';
 import {
@@ -12,9 +14,19 @@ import {
   PHONE_VERIFICATION_RULES,
 } from '../utils/phoneUtils';
 
+export type UserPanelSection =
+  | 'wallet'
+  | 'card_to_card'
+  | 'payment_history'
+  | 'orders'
+  | 'transactions'
+  | 'profile';
+
 interface UserPanelPageProps {
   coinSystem: CoinSystemSettings;
   paymentGateway?: PaymentGatewaySettings;
+  initialSection?: UserPanelSection;
+  initialOrderId?: string;
   onBackToSite: () => void;
   onOpenChat: (orderId?: string, orderTitle?: string) => void;
   onOpenAdminFullPage?: () => void;
@@ -23,6 +35,8 @@ interface UserPanelPageProps {
 export const UserPanelPage: React.FC<UserPanelPageProps> = ({
   coinSystem,
   paymentGateway: propGateway,
+  initialSection = 'wallet',
+  initialOrderId,
   onBackToSite,
   onOpenChat,
   onOpenAdminFullPage,
@@ -30,13 +44,41 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
   const { user, token, isAdmin, openAuthModal, refreshUser, logout } = useAuth();
   const { isLight, toggleTheme } = useTheme();
 
-  const [activeSection, setActiveSection] = useState<'wallet' | 'orders' | 'transactions' | 'profile'>('wallet');
+  const [activeSection, setActiveSection] = useState<UserPanelSection>(initialSection);
+  const [c2cInitialPurpose, setC2cInitialPurpose] = useState<PaymentPurpose | undefined>(
+    initialOrderId ? 'order_payment' : undefined
+  );
+  const [c2cInitialPackageId, setC2cInitialPackageId] = useState<string | undefined>(undefined);
+  const [c2cInitialOrderId, setC2cInitialOrderId] = useState<string | undefined>(initialOrderId);
   const [customCoinsInput, setCustomCoinsInput] = useState<string>('3');
   const [requestNote, setRequestNote] = useState<string>('');
   const [isSubmittingTopup, setIsSubmittingTopup] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [copiedCard, setCopiedCard] = useState(false);
   const [copiedSheba, setCopiedSheba] = useState(false);
+
+  useEffect(() => {
+    setActiveSection(initialSection);
+  }, [initialSection]);
+
+  useEffect(() => {
+    if (initialOrderId) {
+      setC2cInitialPurpose('order_payment');
+      setC2cInitialOrderId(initialOrderId);
+      setC2cInitialPackageId(undefined);
+    }
+  }, [initialOrderId]);
+
+  const openCardToCardFlow = (opts?: {
+    purpose?: PaymentPurpose;
+    packageId?: string;
+    orderId?: string;
+  }) => {
+    setC2cInitialPurpose(opts?.purpose);
+    setC2cInitialPackageId(opts?.packageId);
+    setC2cInitialOrderId(opts?.orderId);
+    setActiveSection('card_to_card');
+  };
 
   // وضعیت ویرایش پروفایل کاربری و اعتبارسنجی شماره تماس
   const [profileFullName, setProfileFullName] = useState(user?.fullName || '');
@@ -71,9 +113,9 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
 
   const [gatewayConfig, setGatewayConfig] = useState<PaymentGatewaySettings>(
     propGateway || {
-      onlineEnabled: true,
+      onlineEnabled: false,
       activeProvider: 'zarinpal',
-      sandboxMode: true,
+      sandboxMode: false,
       zarinpalMerchantId: '',
       zibalMerchantId: 'zibal',
       customPaymentUrl: '',
@@ -83,7 +125,7 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
       cardHolderName: 'مدیریت استودیو دیزاین کانسپت',
       bankName: 'بانک ملت / سامان',
       paymentInstruction:
-        'پس از واریز وجه، ۴ رقم آخر کارت یا کد پیگیری رسید را در کادر زیر وارد کنید تا کوین بلافاصله به حساب شما اضافه شود.',
+        'پس از واریز وجه به شماره کارت یا شبای رسمی استودیو، تصویر رسید بانکی را در صفحه اختصاصی «پرداخت کارت‌به‌کارت» بارگذاری کنید تا پس از تایید مدیریت، موجودی یا سفارش شما به‌روزرسانی شود.',
     }
   );
 
@@ -694,6 +736,34 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               <button
                 type="button"
+                onClick={() => openCardToCardFlow()}
+                className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center gap-2 whitespace-nowrap ${
+                  activeSection === 'card_to_card'
+                    ? 'bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 border-2 border-cyan-300 shadow-[0_6px_22px_rgba(0,229,255,0.3)]'
+                    : isLight
+                    ? 'bg-cyan-50 text-cyan-900 border border-cyan-300 hover:bg-cyan-100'
+                    : 'bg-cyan-950/50 text-cyan-200 border border-cyan-500/40 hover:bg-cyan-900/60'
+                }`}
+              >
+                <span>💳 پرداخت کارت‌به‌کارت</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveSection('payment_history')}
+                className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center gap-2 whitespace-nowrap ${
+                  activeSection === 'payment_history'
+                    ? 'bg-gradient-to-r from-emerald-400 to-teal-500 text-slate-950 border-2 border-emerald-300 shadow-[0_6px_22px_rgba(16,185,129,0.3)]'
+                    : isLight
+                    ? 'bg-emerald-50 text-emerald-900 border border-emerald-300 hover:bg-emerald-100'
+                    : 'bg-emerald-950/50 text-emerald-200 border border-emerald-500/40 hover:bg-emerald-900/60'
+                }`}
+              >
+                <span>📜 تاریخچه پرداخت‌ها</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => setActiveSection('wallet')}
                 className={`px-5 py-2.5 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center gap-2 whitespace-nowrap ${
                   activeSection === 'wallet'
@@ -731,7 +801,7 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
                     : 'bg-slate-900 text-slate-300 border border-slate-800 hover:bg-slate-800'
                 }`}
               >
-                <span>📜 تاریخچه تراکنش‌های سکه ({toPersianDigits(transactions.length)})</span>
+                <span>🪙 تراکنش‌های سکه ({toPersianDigits(transactions.length)})</span>
               </button>
 
               <button
@@ -748,6 +818,36 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
                 <span>👤 اطلاعات حساب و شماره تماس</span>
               </button>
             </div>
+
+            {/* ===================================================================== */}
+            {/* بخش اختصاصی: صفحه پرداخت کارت‌به‌کارت با آپلود فشرده رسید */}
+            {/* ===================================================================== */}
+            {activeSection === 'card_to_card' && (
+              <CardToCardPaymentPage
+                token={token}
+                gatewayConfig={gatewayConfig}
+                coinSystem={coinSystem}
+                orders={orders}
+                initialPurpose={c2cInitialPurpose}
+                initialPackageId={c2cInitialPackageId}
+                initialOrderId={c2cInitialOrderId}
+                onRequireLogin={() => openAuthModal('login')}
+                onPaymentSubmitted={() => {
+                  refreshUser();
+                }}
+                onViewPaymentHistory={() => setActiveSection('payment_history')}
+              />
+            )}
+
+            {/* ===================================================================== */}
+            {/* بخش اختصاصی: تاریخچه پرداخت‌ها و مشاهده تنبل رسیدها */}
+            {/* ===================================================================== */}
+            {activeSection === 'payment_history' && (
+              <PaymentHistoryView
+                token={token}
+                onGoToCardToCard={() => openCardToCardFlow()}
+              />
+            )}
 
             {/* ===================================================================== */}
             {/* بخش ۱: افزودن کوین (۴ طرح آماده زرد و مشکی + محاسبه‌گر تعداد دلخواه X) */}
@@ -904,10 +1004,15 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
                                   <button
                                     type="button"
                                     disabled={isSubmittingTopup}
-                                    onClick={() => handleRequestPackageTopup(pkg.id)}
-                                    className="w-full py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-bold text-[11px] transition-all active:scale-95 disabled:opacity-50"
+                                    onClick={() =>
+                                      openCardToCardFlow({
+                                        purpose: 'coin_topup',
+                                        packageId: pkg.id,
+                                      })
+                                    }
+                                    className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 hover:from-cyan-300 hover:to-sky-400 text-slate-950 font-black text-[11px] shadow-md transition-all active:scale-95 disabled:opacity-50"
                                   >
-                                    💳 ثبت درخواست با کارت به کارت
+                                    💳 پرداخت کارت‌به‌کارت و آپلود رسید
                                   </button>
                                 )}
                               </div>
@@ -1194,6 +1299,25 @@ export const UserPanelPage: React.FC<UserPanelPageProps> = ({
                             {formatPersianPrice(ord.calculatedPrice)}
                           </span>
                           <div className="flex items-center gap-2 flex-wrap justify-end">
+                            {!ord.paidWithCoins && ord.paymentStatus !== 'paid' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openCardToCardFlow({
+                                    purpose: 'order_payment',
+                                    orderId: ord.id,
+                                  })
+                                }
+                                className="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-400/40 text-xs font-black transition-all flex items-center gap-1 cursor-pointer"
+                              >
+                                <span>💳 پرداخت کارت‌به‌کارت</span>
+                              </button>
+                            )}
+                            {ord.paymentStatus === 'paid' && !ord.paidWithCoins && (
+                              <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 text-[11px] font-black">
+                                ✓ پرداخت تاییدشده
+                              </span>
+                            )}
                             <button
                               type="button"
                               onClick={() => handleOpenReviewModal(ord)}

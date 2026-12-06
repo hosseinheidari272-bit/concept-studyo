@@ -8,8 +8,8 @@
       "fullName": "مدیر ارشد استودیو",
       "role": "admin",
       "createdAt": "2026-10-21T18:59:27.931Z",
-      "coins": 0,
-      "coinSignature": "a21077fce1229ec90f020885be1d85d2413a3eaf05ae50e7b122333425b170f4"
+      "coins": 1,
+      "coinSignature": "bd1808b90e23315f53fcecbf87b5259f35f6f6dfb064d9b76940158edfb940d5"
     },
     {
       "username": "test_widget_user",
@@ -476,6 +476,33 @@
       "role": "client",
       "createdAt": "2026-11-15T14:54:21.450Z",
       "expiresAt": "2027-11-15T14:54:21.450Z"
+    },
+    {
+      "token": "tok_eb40c52f97d61f4fe4d8ff6930bf1b94ff06f9d474ce98986b7e72965cf71755",
+      "userId": "admin-root",
+      "username": "admin",
+      "fullName": "مدیر ارشد استودیو",
+      "role": "admin",
+      "createdAt": "2026-12-05T19:04:42.818Z",
+      "expiresAt": "2027-12-05T19:05:29.686Z"
+    },
+    {
+      "token": "tok_5e92abafa3c758a9d4d0e108f5c811c21e17ed9035e8ad2d8468e31cb7dcbb41",
+      "userId": "admin-root",
+      "username": "admin",
+      "fullName": "مدیر ارشد استودیو",
+      "role": "admin",
+      "createdAt": "2026-12-05T19:12:09.852Z",
+      "expiresAt": "2027-12-05T19:12:12.673Z"
+    },
+    {
+      "token": "tok_7654c345f77a19cc29293f65b5a0576867c253880848a8dbdbcbe2fa43bf8d4a",
+      "userId": "admin-root",
+      "username": "admin",
+      "fullName": "مدیر ارشد استودیو",
+      "role": "admin",
+      "createdAt": "2026-12-05T19:16:18.879Z",
+      "expiresAt": "2027-12-05T19:16:23.495Z"
     }
   ],
   "threads": [
@@ -731,9 +758,9 @@
       "linkUrl": "#services"
     },
     "paymentGateway": {
-      "onlineEnabled": true,
+      "onlineEnabled": false,
       "activeProvider": "zarinpal",
-      "sandboxMode": true,
+      "sandboxMode": false,
       "zarinpalMerchantId": "",
       "zibalMerchantId": "zibal",
       "customPaymentUrl": "",
@@ -848,5 +875,6 @@
       "verified": true,
       "createdAt": "2026-05-04T16:07:24.078Z"
     }
-  ]
+  ],
+  "paymentRequests": []
 }

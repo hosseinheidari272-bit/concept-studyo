@@ -9,10 +9,12 @@ import {
   CoinSystemSettings,
   PromoBannerSettings,
   PaymentGatewaySettings,
+  PaymentRequestItem,
   TestimonialItem,
 } from '../types';
 import { validateIranianMobileDetailed, normalizeIranianPhone } from './phoneUtils';
 import { sanitizeAndValidateCodeWidget, canUserSendCodeWidget } from './codeWidgetUtils';
+import { classifyAttachmentMime } from './chatMediaUtils';
 
 const STORAGE_KEY = 'concept_studio_local_db_v2';
 
@@ -21,6 +23,8 @@ export interface LocalDatabaseSchema {
   orders: OrderItem[];
   users: Array<UserItem & { passwordHash: string }>;
   coinTransactions: CoinTransaction[];
+  paymentRequests: PaymentRequestItem[];
+  mediaFiles: Record<string, { dataUrl: string; mimeType: string; fileName: string; size: number }>;
   chatThreads: ChatThread[];
   testimonials: TestimonialItem[];
   settings: {
@@ -88,11 +92,11 @@ const DEFAULT_PROMO_BANNER: PromoBannerSettings = {
 };
 
 const DEFAULT_PAYMENT_GATEWAY: PaymentGatewaySettings = {
-  onlineEnabled: true,
+  onlineEnabled: false,
   activeProvider: 'zarinpal',
-  sandboxMode: true,
+  sandboxMode: false,
   zarinpalMerchantId: '',
-  zibalMerchantId: 'zibal',
+  zibalMerchantId: '',
   customPaymentUrl: '',
   cardToCardEnabled: true,
   cardNumber: '',
@@ -100,7 +104,7 @@ const DEFAULT_PAYMENT_GATEWAY: PaymentGatewaySettings = {
   cardHolderName: 'مدیریت استودیو دیزاین کانسپت',
   bankName: 'بانک ملت / سامان',
   paymentInstruction:
-    'پس از واریز وجه، ۴ رقم آخر کارت یا کد پیگیری رسید را در کادر زیر وارد کنید تا کوین بلافاصله به حساب شما اضافه شود.',
+    'لطفاً مبلغ مورد نظر را به شماره شبا یا شماره کارت زیر واریز کرده و تصویر رسید پرداخت را در صفحه اختصاصی کارت‌به‌کارت بارگذاری نمایید.',
 };
 
 const DEFAULT_TESTIMONIALS: TestimonialItem[] = [
@@ -178,6 +182,8 @@ export function createInitialLocalDb(): LocalDatabaseSchema {
       },
     ],
     coinTransactions: [],
+    paymentRequests: [],
+    mediaFiles: {},
     chatThreads: [],
     testimonials: JSON.parse(JSON.stringify(DEFAULT_TESTIMONIALS)),
     settings: {
@@ -208,6 +214,8 @@ export function loadLocalDb(storage?: Storage): LocalDatabaseSchema {
       orders: Array.isArray(parsed.orders) ? parsed.orders : [],
       users: Array.isArray(parsed.users) && parsed.users.length > 0 ? parsed.users : fallback.users,
       coinTransactions: Array.isArray(parsed.coinTransactions) ? parsed.coinTransactions : [],
+      paymentRequests: Array.isArray(parsed.paymentRequests) ? parsed.paymentRequests : [],
+      mediaFiles: parsed.mediaFiles && typeof parsed.mediaFiles === 'object' ? parsed.mediaFiles : {},
       chatThreads: Array.isArray(parsed.chatThreads) ? parsed.chatThreads : [],
       testimonials:
         Array.isArray(parsed.testimonials) && parsed.testimonials.length > 0
@@ -1133,6 +1141,143 @@ export async function handleLocalApiRequest(
     return jsonResponse({ ok: true, message: 'رمز عبور مدیریت با موفقیت تغییر یافت' });
   }
 
+  // 11. Mock Anti-Filter Media Proxy (/api/media/upload & /api/media/:fileId)
+  if (pathname === '/api/media/upload' && method === 'POST') {
+    const fileName = String(bodyData.fileName || 'file.webp');
+    const mimeType = String(bodyData.mimeType || 'image/webp');
+    const dataUrl = String(bodyData.dataUrl || '');
+    const classified = classifyAttachmentMime(mimeType, fileName);
+    if (!classified.allowed) {
+      return jsonResponse({ error: 'فرمت فایل مجاز نیست.' }, 400);
+    }
+    const fileId = `mock_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    db.mediaFiles[fileId] = { dataUrl, mimeType, fileName, size: Math.round(dataUrl.length * 0.75) };
+    saveLocalDb(db, storage);
+    const mediaUrl = `/api/media/${fileId}`;
+    return jsonResponse(
+      {
+        ok: true,
+        fileId,
+        mediaUrl,
+        size: db.mediaFiles[fileId].size,
+        mimeType,
+        attachment: {
+          id: `att_${Date.now()}`,
+          fileId,
+          url: mediaUrl,
+          type: classified.type,
+          name: fileName,
+          size: db.mediaFiles[fileId].size,
+          mimeType,
+        },
+      },
+      201
+    );
+  }
+
+  const localMediaMatch = pathname.match(/^\/api\/media\/([^/]+)$/);
+  if (localMediaMatch && method === 'GET') {
+    const entry = db.mediaFiles[localMediaMatch[1]];
+    if (!entry) return jsonResponse({ error: 'فایل یافت نشد' }, 404);
+    const commaIdx = entry.dataUrl.indexOf(',');
+    const b64 = commaIdx >= 0 ? entry.dataUrl.slice(commaIdx + 1) : entry.dataUrl;
+    try {
+      const bin = atob(b64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, {
+        status: 200,
+        headers: {
+          'Content-Type': entry.mimeType || 'application/octet-stream',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      });
+    } catch {
+      return jsonResponse({ error: 'خطا در بازیابی فایل محلی' }, 500);
+    }
+  }
+
+  // 12. Card-to-Card Payment Requests & History
+  if (pathname === '/api/payments/card-to-card' && method === 'POST') {
+    if (!currentUser) return jsonResponse({ error: 'لطفاً ابتدا وارد حساب کاربری خود شوید.' }, 401);
+    const purpose = bodyData.purpose as PaymentRequestItem['purpose'];
+    if (!['coin_topup', 'order_payment', 'direct_payment'].includes(purpose)) {
+      return jsonResponse({ error: 'نوع پرداخت معتبر نیست.' }, 400);
+    }
+    const receiptFileId = String(bodyData.receiptFileId || '').trim();
+    if (!receiptFileId) return jsonResponse({ error: 'تصویر رسید الزامی است.' }, 400);
+    const trackingCode = 'PAY-' + String(Math.floor(100000 + Math.random() * 900000));
+    const item: PaymentRequestItem = {
+      id: `pay_${Date.now().toString(36)}`,
+      trackingCode,
+      userId: currentUser.id,
+      username: currentUser.username,
+      userFullName: currentUser.fullName,
+      purpose,
+      amountToman: Math.max(10000, Math.round(Number(bodyData.amountToman || 0))),
+      packageId: bodyData.packageId || undefined,
+      coinsRequested: bodyData.coins ? Number(bodyData.coins) : undefined,
+      orderId: bodyData.orderId || undefined,
+      cardLast4: bodyData.cardLast4 || undefined,
+      referenceCode: bodyData.referenceCode || undefined,
+      note: bodyData.note || undefined,
+      receiptFileId,
+      receiptUrl: `/api/media/${receiptFileId}`,
+      receiptMimeType: bodyData.receiptMimeType || 'image/webp',
+      receiptFileName: bodyData.receiptFileName || 'receipt.webp',
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    db.paymentRequests.unshift(item);
+    saveLocalDb(db, storage);
+    return jsonResponse(
+      { ok: true, message: `رسید پرداخت با کد پیگیری ${trackingCode} ثبت شد.`, payment: item },
+      201
+    );
+  }
+
+  if (pathname === '/api/payments/history' && method === 'GET') {
+    if (!currentUser) return jsonResponse({ error: 'احراز هویت الزامی است.' }, 401);
+    const wantAll = parsedUrl.searchParams.get('all') === 'true' && currentUser.role === 'admin';
+    const payments = wantAll
+      ? db.paymentRequests
+      : db.paymentRequests.filter((p) => p.userId === currentUser.id);
+    return jsonResponse({ payments });
+  }
+
+  if (pathname === '/api/admin/payments' && method === 'GET') {
+    if (!currentUser || currentUser.role !== 'admin') return jsonResponse({ error: 'دسترسی غیرمجاز' }, 403);
+    const status = parsedUrl.searchParams.get('status');
+    const payments = status
+      ? db.paymentRequests.filter((p) => p.status === status)
+      : db.paymentRequests;
+    return jsonResponse({ payments });
+  }
+
+  const resolvePayMatch = pathname.match(/^\/api\/admin\/payments\/([^/]+)\/resolve$/);
+  if (resolvePayMatch && method === 'POST') {
+    if (!currentUser || currentUser.role !== 'admin') return jsonResponse({ error: 'دسترسی غیرمجاز' }, 403);
+    const rec = db.paymentRequests.find((p) => p.id === resolvePayMatch[1]);
+    if (!rec) return jsonResponse({ error: 'رکورد پرداخت یافت نشد.' }, 404);
+    if (rec.status !== 'pending') return jsonResponse({ error: 'این پرداخت قبلاً بررسی شده است.' }, 409);
+    const action = bodyData.action === 'approve' || bodyData.approve ? 'approve' : 'reject';
+    rec.status = action === 'approve' ? 'approved' : 'rejected';
+    rec.adminNote = bodyData.adminNote || undefined;
+    rec.resolvedBy = currentUser.username;
+    rec.resolvedAt = new Date().toISOString();
+    if (action === 'approve' && rec.purpose === 'coin_topup' && rec.coinsRequested) {
+      const target = db.users.find((u) => u.id === rec.userId);
+      if (target) {
+        target.coins = (target.coins || 0) + rec.coinsRequested;
+      }
+    } else if (action === 'approve' && rec.purpose === 'order_payment' && rec.orderId) {
+      const ord = db.orders.find((o) => o.id === rec.orderId);
+      if (ord) ord.paymentStatus = 'paid';
+    }
+    saveLocalDb(db, storage);
+    return jsonResponse({ ok: true, message: 'وضعیت پرداخت ثبت شد.', payment: rec });
+  }
+
   return jsonResponse({ error: 'مسیر یافت نشد' }, 404);
 }
 
@@ -1166,34 +1311,44 @@ export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Pr
     return nativeFetch(input, init);
   }
 
-  // On known static hosts (*.github.io, *.netlify.app, etc.) or file://, skip network call to /api/* to avoid 404 console noise
+  // Respect explicit Vite env flag; do NOT treat Cloudflare Pages (*.pages.dev) as static-only
+  const envFallbackEnabled =
+    typeof import.meta !== 'undefined' &&
+    Boolean((import.meta as { env?: Record<string, string> }).env?.VITE_ENABLE_OFFLINE_FALLBACK === 'true');
   const hostname = typeof window !== 'undefined' ? window.location.hostname || '' : '';
   const protocol = typeof window !== 'undefined' ? window.location.protocol || '' : '';
   const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-  const isKnownStaticHost =
+  const isKnownStaticOnlyHost =
     isOffline ||
     hostname.endsWith('.github.io') ||
     hostname.endsWith('.netlify.app') ||
-    hostname.endsWith('.pages.dev') ||
-    hostname.endsWith('.vercel.app') ||
     protocol === 'file:';
 
-  if (!isKnownStaticHost) {
+  if (!isKnownStaticOnlyHost) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2200);
+      const timeoutMs = urlStr.includes('/api/media/') ? 15000 : 8000;
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       const res = await nativeFetch(input, {
         ...init,
         signal: init?.signal || controller.signal,
       });
       clearTimeout(timer);
 
-      const contentType = res.headers.get('content-type') || '';
-      if (contentType.includes('application/json') && res.status !== 502 && res.status !== 503 && res.status !== 504) {
+      const contentType = (res.headers.get('content-type') || '').toLowerCase();
+      // NEVER fall back on legitimate backend JSON responses (including 400, 401, 403, 404, 409, 429, 500)
+      if (contentType.includes('application/json') || urlStr.includes('/api/media/')) {
         return res;
       }
-    } catch {
-      // Fallback to local engine below
+      // If we got an HTML 404 from a static host without Functions, only fall back if offline fallback is allowed
+      if (!envFallbackEnabled && res.status !== 404) {
+        return res;
+      }
+    } catch (err) {
+      // In production without VITE_ENABLE_OFFLINE_FALLBACK, only fall back when offline
+      if (!envFallbackEnabled && !isOffline && hostname !== 'localhost' && hostname !== '127.0.0.1') {
+        throw err;
+      }
     }
   }
 

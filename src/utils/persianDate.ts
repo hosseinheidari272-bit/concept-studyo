@@ -40,3 +40,22 @@ export function calculateDiscount(price: number, percent: number): number {
   if (percent <= 0) return price;
   return Math.round(price * (1 - percent / 100));
 }
+
+export function formatJalaliDateTime(dateInput: string | number | Date): string {
+  try {
+    const d = new Date(dateInput);
+    if (Number.isNaN(d.getTime())) return '—';
+    const datePart = d.toLocaleDateString('fa-IR', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    });
+    const timePart = d.toLocaleTimeString('fa-IR', {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    return `${datePart} — ${timePart}`;
+  } catch {
+    return '—';
+  }
+}

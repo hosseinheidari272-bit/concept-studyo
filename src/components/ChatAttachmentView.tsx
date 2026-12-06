@@ -7,6 +7,8 @@ import {
 } from '../utils/chatMediaUtils';
 import { toPersianDigits } from '../utils/persianDate';
 import { apiFetch as fetch } from '../utils/offlineApiBridge';
+import { compressImageFile, validateUploadFileSize } from '../utils/imageCompression';
+import { ProxyImage } from './ProxyImage';
 
 export const CHAT_ACCEPT_TYPES =
   'image/*,video/*,audio/*,.pdf,.zip,.rar,.7z,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.psd,.ai,.txt,.csv,.json,.svg,.blend,.fbx,.obj,.glb';
@@ -180,17 +182,18 @@ export const ChatMessageAttachments: React.FC<ChatMessageAttachmentsProps> = ({
           );
         }
 
-        // پیش‌فرض: تصویر
+        // پیش‌فرض: تصویر با بارگذاری تنبل از پروکسی امن
         return (
           <div
             key={att.id}
             className="rounded-xl overflow-hidden border border-slate-700/80 bg-black/40"
           >
-            <img
+            <ProxyImage
               src={att.url}
               alt={att.name}
               onClick={() => onPreviewImage(att.url)}
               className="max-h-60 w-full object-cover cursor-zoom-in hover:opacity-95 transition-opacity"
+              containerClassName="min-h-[120px]"
             />
           </div>
         );
@@ -386,6 +389,12 @@ export const VoiceRecorderButton: React.FC<VoiceRecorderButtonProps> = ({
           return;
         }
 
+        const voiceSizeCheck = validateUploadFileSize(blob.size, false);
+        if (!voiceSizeCheck.valid) {
+          onError(voiceSizeCheck.error || 'حجم پیام صوتی بیش از حد مجاز (۴.۵ مگابایت) است.');
+          return;
+        }
+
         setIsUploadingVoice(true);
         try {
           const dataUrl = await new Promise<string>((resolve, reject) => {
@@ -402,7 +411,7 @@ export const VoiceRecorderButton: React.FC<VoiceRecorderButtonProps> = ({
             .toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' })
             .replace(':', '-');
 
-          const res = await fetch('/api/chat/upload', {
+          const res = await fetch('/api/media/upload?category=chat', {
             method: 'POST',
             headers,
             body: JSON.stringify({
@@ -416,6 +425,16 @@ export const VoiceRecorderButton: React.FC<VoiceRecorderButtonProps> = ({
             const data = await res.json();
             if (data.attachment) {
               onUploaded(data.attachment);
+            } else if (data.mediaUrl) {
+              onUploaded({
+                id: data.fileId || `att_${Date.now()}`,
+                fileId: data.fileId,
+                type: 'audio',
+                url: data.mediaUrl,
+                name: data.fileName || `ویس-${timeLabel}.${ext}`,
+                size: data.size || blob.size,
+                mimeType: actualMime,
+              });
             }
           } else {
             const err = await res.json().catch(() => ({}));
@@ -542,35 +561,69 @@ export async function uploadChatAttachmentFile(
     };
   }
 
-  if (file.size > 30 * 1024 * 1024) {
-    return {
-      error: 'حداکثر حجم مجاز برای هر فایل ۳۰ مگابایت است.',
-    };
-  }
+  const isImage = check.type === 'image';
+  let uploadSize = file.size;
+  let uploadMime = file.type || 'application/octet-stream';
+  let uploadName = file.name;
+  let dataUrl = '';
 
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('File read error'));
-    reader.readAsDataURL(file);
-  });
+  if (isImage) {
+    try {
+      const compressed = await compressImageFile(file);
+      uploadSize = compressed.compressedSize;
+      uploadMime = compressed.mimeType;
+      uploadName = compressed.fileName;
+      dataUrl = compressed.dataUrl;
+    } catch (err: any) {
+      return { error: err?.message || 'خطا در فشرده‌سازی تصویر پیش از ارسال' };
+    }
+  } else {
+    const sizeCheck = validateUploadFileSize(file.size, false);
+    if (!sizeCheck.valid) {
+      return {
+        error: sizeCheck.error || 'حداکثر حجم مجاز برای فایل‌های غیرتصویری در چت ۴.۵ مگابایت است.',
+      };
+    }
+
+    dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('File read error'));
+      reader.readAsDataURL(file);
+    });
+  }
 
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (token) headers['Authorization'] = `Bearer ${token}`;
 
-  const res = await fetch('/api/chat/upload', {
+  const res = await fetch('/api/media/upload?category=chat', {
     method: 'POST',
     headers,
     body: JSON.stringify({
-      fileName: file.name,
-      mimeType: file.type || 'application/octet-stream',
+      fileName: uploadName,
+      mimeType: uploadMime,
       dataUrl,
     }),
   });
 
   if (res.ok) {
     const data = await res.json();
-    return { attachment: data.attachment };
+    if (data.attachment) {
+      return { attachment: data.attachment };
+    }
+    if (data.mediaUrl) {
+      return {
+        attachment: {
+          id: data.fileId || `att_${Date.now()}`,
+          fileId: data.fileId,
+          type: check.type,
+          url: data.mediaUrl,
+          name: data.fileName || uploadName,
+          size: data.size || uploadSize,
+          mimeType: uploadMime,
+        },
+      };
+    }
   }
 
   const err = await res.json().catch(() => ({}));

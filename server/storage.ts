@@ -130,6 +130,7 @@ export interface OrderRecord {
   calculatedPrice: number;
   paidWithCoins?: boolean;
   coinsSpent?: number;
+  paymentStatus?: 'unpaid' | 'pending_review' | 'paid';
   description?: string;
   status: 'pending' | 'in_progress' | 'completed' | 'cancelled';
   adminNote?: string;
@@ -137,6 +138,32 @@ export interface OrderRecord {
   userId?: string;
   createdAt: string;
   completedAt?: string;
+}
+
+export interface PaymentRequestRecord {
+  id: string;
+  trackingCode: string;
+  userId: string;
+  username: string;
+  userFullName: string;
+  purpose: 'coin_topup' | 'order_payment' | 'direct_payment';
+  amountToman: number;
+  packageId?: string;
+  coinsRequested?: number;
+  orderId?: string;
+  orderTrackingCode?: string;
+  cardLast4?: string;
+  referenceCode?: string;
+  note?: string;
+  receiptFileId: string;
+  receiptUrl: string;
+  receiptMimeType?: string;
+  receiptFileName?: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote?: string;
+  resolvedBy?: string;
+  resolvedAt?: string;
+  createdAt: string;
 }
 
 export interface SessionRecord {
@@ -232,6 +259,7 @@ export interface DatabaseSchema {
   threads: ChatThreadRecord[];
   coinTransactions?: CoinTransactionRecord[];
   paymentSessions?: PaymentSessionRecord[];
+  paymentRequests?: PaymentRequestRecord[];
   testimonials?: TestimonialRecord[];
   settings?: Partial<SiteSettingsRecord>;
 }
@@ -309,11 +337,11 @@ export const DEFAULT_PROMO_BANNER: PromoBannerSettingsRecord = {
 };
 
 export const DEFAULT_PAYMENT_GATEWAY: PaymentGatewaySettingsRecord = {
-  onlineEnabled: true,
+  onlineEnabled: false,
   activeProvider: 'zarinpal',
-  sandboxMode: true,
+  sandboxMode: false,
   zarinpalMerchantId: '',
-  zibalMerchantId: 'zibal',
+  zibalMerchantId: '',
   customPaymentUrl: '',
   cardToCardEnabled: true,
   cardNumber: '',
@@ -1748,6 +1776,92 @@ class Storage {
       return true;
     }
     return false;
+  }
+
+  // ۷. درخواست‌های پرداخت کارت‌به‌کارت (Card-to-Card Payment Requests)
+  public getPaymentRequests(filter?: { userId?: string; status?: 'pending' | 'approved' | 'rejected' }): PaymentRequestRecord[] {
+    let list = this.data.paymentRequests || [];
+    if (filter?.userId) {
+      list = list.filter((p) => p.userId === filter.userId);
+    }
+    if (filter?.status) {
+      list = list.filter((p) => p.status === filter.status);
+    }
+    return [...list].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  }
+
+  public getPaymentRequestById(id: string): PaymentRequestRecord | undefined {
+    return (this.data.paymentRequests || []).find((p) => p.id === id);
+  }
+
+  public createPaymentRequest(item: Omit<PaymentRequestRecord, 'id' | 'trackingCode' | 'status' | 'createdAt'>): PaymentRequestRecord {
+    this.data.paymentRequests = this.data.paymentRequests || [];
+    const code = 'PAY-' + String(Math.floor(100000 + Math.random() * 900000));
+    const rec: PaymentRequestRecord = {
+      ...item,
+      id: 'pay_' + crypto.randomUUID().slice(0, 10),
+      trackingCode: code,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    };
+    this.data.paymentRequests.unshift(rec);
+    if (rec.orderId) {
+      const ord = this.data.orders.find((o) => o.id === rec.orderId);
+      if (ord) {
+        ord.paymentStatus = 'pending_review';
+      }
+    }
+    this.save();
+    return rec;
+  }
+
+  public resolvePaymentRequest(
+    id: string,
+    action: 'approve' | 'reject',
+    adminUsername: string,
+    adminNote?: string
+  ): { payment?: PaymentRequestRecord; error?: string; message?: string } {
+    this.data.paymentRequests = this.data.paymentRequests || [];
+    const rec = this.data.paymentRequests.find((p) => p.id === id);
+    if (!rec) return { error: 'رکورد پرداخت یافت نشد.' };
+    if (rec.status !== 'pending') return { error: 'این درخواست پرداخت قبلاً بررسی شده است.' };
+
+    rec.status = action === 'approve' ? 'approved' : 'rejected';
+    rec.adminNote = adminNote || undefined;
+    rec.resolvedBy = adminUsername;
+    rec.resolvedAt = new Date().toISOString();
+
+    let message =
+      action === 'approve'
+        ? 'پرداخت کارت‌به‌کارت با موفقیت تایید شد.'
+        : 'درخواست پرداخت رد شد و نتیجه در تاریخچه کاربر ثبت گردید.';
+
+    if (action === 'approve') {
+      if (rec.purpose === 'coin_topup' && rec.coinsRequested && rec.coinsRequested > 0) {
+        const res = this.adjustUserCoins(rec.userId, rec.coinsRequested, {
+          type: 'purchase_topup',
+          description: `شارژ کیف پول از طریق کارت‌به‌کارت (${rec.trackingCode})`,
+          priceToman: rec.amountToman,
+        });
+        if (!res.error) {
+          message = `پرداخت تایید شد و ${rec.coinsRequested} کوین با امضای HMAC به کیف پول کاربر اضافه گردید.`;
+        }
+      } else if (rec.purpose === 'order_payment' && rec.orderId) {
+        const ord = this.data.orders.find((o) => o.id === rec.orderId);
+        if (ord) {
+          ord.paymentStatus = 'paid';
+        }
+        message = 'پرداخت سفارش تایید شد و وضعیت مالی سفارش به «پرداخت‌شده» تغییر یافت.';
+      }
+    } else if (rec.purpose === 'order_payment' && rec.orderId) {
+      const ord = this.data.orders.find((o) => o.id === rec.orderId);
+      if (ord && ord.paymentStatus === 'pending_review') {
+        ord.paymentStatus = 'unpaid';
+      }
+    }
+
+    this.save();
+    return { payment: rec, message };
   }
 }
 

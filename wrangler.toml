@@ -1,0 +1,16 @@
+# Cloudflare Pages & Pages Functions Configuration — Concept Studio
+# Deploy with: npx wrangler pages deploy dist
+# Or connect your Git repository directly in Cloudflare Pages Dashboard:
+#   Build command:          npm run build
+#   Build output directory: dist
+
+name = "concept-studio"
+compatibility_date = "2025-01-01"
+pages_build_output_dir = "dist"
+
+# Required Secret Environment Variables (set in Cloudflare Pages Dashboard -> Settings -> Environment Variables):
+# - SUPABASE_URL
+# - SUPABASE_SERVICE_ROLE_KEY
+# - COIN_HMAC_SECRET
+# - GAS_DRIVE_URL
+# - GAS_DRIVE_SECRET

@@ -10,6 +10,7 @@ interface TopBarProps {
   onOpenChat: () => void;
   onOpenOrderModal?: () => void;
   onOpenUserPanel?: () => void;
+  onOpenPaymentHistory?: () => void;
   coinSystem?: CoinSystemSettings;
   telegramUrl?: string;
   baleUrl?: string;
@@ -19,6 +20,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenChat,
   onOpenOrderModal,
   onOpenUserPanel,
+  onOpenPaymentHistory,
   coinSystem,
   telegramUrl = 'https://t.me/concept_studio',
   baleUrl = '',
@@ -286,6 +288,22 @@ export const TopBar: React.FC<TopBarProps> = ({
                   <span className="text-[10px]">↗</span>
                 </a>
 
+                {onOpenPaymentHistory && (
+                  <button
+                    type="button"
+                    onClick={onOpenPaymentHistory}
+                    title="مشاهده تاریخچه پرداخت‌های کارت‌به‌کارت و وضعیت رسیدها"
+                    className={`px-2.5 py-1 rounded-lg border font-bold text-xs transition-all active:scale-95 flex items-center gap-1 whitespace-nowrap ${
+                      isLight
+                        ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-300'
+                        : 'bg-emerald-950/50 hover:bg-emerald-900/60 text-emerald-300 border-emerald-500/40'
+                    }`}
+                  >
+                    <span>📜</span>
+                    <span>تاریخچه پرداخت‌ها</span>
+                  </button>
+                )}
+
                 {isAdmin && (
                   <button
                     onClick={openAdminPanel}
@@ -519,6 +537,20 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <span>ورود به پنل کاربری و مدیریت سفارش‌ها</span>
                 <span className="text-xs">↗</span>
               </a>
+
+              {onOpenPaymentHistory && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    onOpenPaymentHistory();
+                  }}
+                  className="w-full py-2.5 px-3 min-h-[42px] rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 font-black text-xs transition-all flex items-center justify-center gap-2"
+                >
+                  <span>📜</span>
+                  <span>تاریخچه پرداخت‌ها و رسیدها</span>
+                </button>
+              )}
 
               <button
                 type="button"

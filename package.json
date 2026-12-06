@@ -6,10 +6,10 @@
   "scripts": {
     "dev": "tsx server.ts",
     "start": "tsx server.ts",
-    "start:prod": "node dist/server.js",
-    "build": "rm -rf dist && vite build && esbuild server.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js && mkdir -p docs/assets && rm -f docs/assets/*.js docs/assets/*.css assets/*.js assets/*.css assets/*.woff2 2>/dev/null; cp -r dist/* docs/ && touch docs/.nojekyll",
+    "build": "rm -rf dist && vite build",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "test": "tsx --test functions/_lib/crypto.test.ts src/utils/imageCompression.test.ts",
+    "clean": "rm -rf dist",
     "lint": "tsc --noEmit"
   },
   "dependencies": {

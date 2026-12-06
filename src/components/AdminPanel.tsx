@@ -16,6 +16,7 @@ import {
 import { formatPersianPrice, toPersianDigits } from '../utils/persianDate';
 import { OrderInvoiceModal } from './OrderInvoiceModal';
 import { AdminChatTab } from './AdminChatTab';
+import { AdminPaymentsTab } from './AdminPaymentsTab';
 import { CoinEmblem, COIN_DESIGN_CATALOG } from './CoinBadge';
 import { apiFetch as fetch } from '../utils/offlineApiBridge';
 
@@ -72,8 +73,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const { token, isAdminPanelOpen, closeAdminPanel, refreshUser, logout } = useAuth();
 
   const [activeTab, setActiveTab] = useState<
-    'orders' | 'messages' | 'coins' | 'services' | 'users' | 'analytics' | 'settings' | 'testimonials'
+    'orders' | 'payments' | 'messages' | 'coins' | 'services' | 'users' | 'analytics' | 'settings' | 'testimonials'
   >('orders');
+  const [pendingPaymentsCount, setPendingPaymentsCount] = useState<number>(0);
   const [orderFilter, setOrderFilter] = useState<'all' | 'pending' | 'in_progress' | 'completed' | 'cancelled'>('all');
   const [orderSearch, setOrderSearch] = useState('');
   const [userSearch, setUserSearch] = useState('');
@@ -114,9 +116,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     linkHash: '#services',
   });
   const [paymentGatewayState, setPaymentGatewayState] = useState<PaymentGatewaySettings>({
-    onlineEnabled: true,
+    onlineEnabled: false,
     activeProvider: 'zarinpal',
-    sandboxMode: true,
+    sandboxMode: false,
     zarinpalMerchantId: '',
     zibalMerchantId: 'zibal',
     customPaymentUrl: '',
@@ -126,7 +128,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     cardHolderName: 'مدیریت استودیو دیزاین کانسپت',
     bankName: 'بانک ملت / سامان',
     paymentInstruction:
-      'پس از واریز وجه، ۴ رقم آخر کارت یا کد پیگیری رسید را در کادر زیر وارد کنید تا کوین بلافاصله به حساب شما اضافه شود.',
+      'پس از واریز وجه، تصویر رسید بانکی را در صفحه اختصاصی «پرداخت کارت‌به‌کارت» بارگذاری کنید تا پس از تایید مدیریت، موجودی یا سفارش شما به‌روزرسانی شود.',
   });
   const [isBackupWorking, setIsBackupWorking] = useState(false);
   const [coinTransactions, setCoinTransactions] = useState<CoinTransaction[]>([]);
@@ -259,6 +261,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       if (resCoins.ok) {
         const data = await resCoins.json();
         setCoinTransactions(data.transactions || []);
+      }
+
+      // ۵.۵ تعداد درخواست‌های پرداخت کارت‌به‌کارت در انتظار تایید
+      const resPayments = await fetch('/api/admin/payments?status=pending', { headers });
+      if (resPayments.ok) {
+        const pData = await resPayments.json();
+        setPendingPaymentsCount(Array.isArray(pData.payments) ? pData.payments.length : 0);
       }
 
       // ۶. پروژه‌ها و نظرات کارفرمایان
@@ -1160,6 +1169,22 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </button>
 
             <button
+              onClick={() => setActiveTab('payments')}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition-all flex items-center gap-2 ${
+                activeTab === 'payments'
+                  ? 'bg-emerald-400 text-slate-950 shadow-[0_0_18px_rgba(16,185,129,0.5)]'
+                  : 'bg-emerald-950/50 text-emerald-300 border border-emerald-500/40 hover:border-emerald-400'
+              }`}
+            >
+              <span>💳 تایید پرداخت‌های کارت‌به‌کارت</span>
+              {pendingPaymentsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px] font-black animate-pulse">
+                  {toPersianDigits(pendingPaymentsCount)}
+                </span>
+              )}
+            </button>
+
+            <button
               onClick={() => setActiveTab('orders')}
               className={`px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
                 activeTab === 'orders'
@@ -1277,6 +1302,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             }`}
           >
             
+            {/* ========================================================================= */}
+            {/* ۰.۵. تب تایید پرداخت‌های کارت‌به‌کارت و مشاهده رسیدها */}
+            {/* ========================================================================= */}
+            {activeTab === 'payments' && (
+              <AdminPaymentsTab
+                token={token}
+                onPaymentResolved={() => {
+                  fetchData();
+                  refreshUser();
+                }}
+                onNotify={showNotification}
+                onPendingCountChange={setPendingPaymentsCount}
+              />
+            )}
+
             {/* ========================================================================= */}
             {/* ۰. تب ضرب سکه (Mint Coin)، بسته‌های ۴گانه زرد و مشکی و تیتر تبلیغاتی */}
             {/* ========================================================================= */}

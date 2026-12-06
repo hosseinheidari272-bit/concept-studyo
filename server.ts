@@ -1915,6 +1915,224 @@ app.delete('/api/admin/testimonials/:id', adminMiddleware, (req: Request, res: R
 });
 
 // -----------------------------------------------------------------------------
+// ۷. مسیرهای جدید پروکسی ضد فیلتر رسانه (/api/media/*) و پرداخت کارت‌به‌کارت
+//    (برای اجرای کامل در محیط پیش‌نمایش محلی هم‌تراز با Cloudflare Pages Functions)
+// -----------------------------------------------------------------------------
+const LOCAL_MEDIA_DIR = path.resolve(process.cwd(), 'data', 'media_proxy');
+if (!fs.existsSync(LOCAL_MEDIA_DIR)) {
+  fs.mkdirSync(LOCAL_MEDIA_DIR, { recursive: true });
+}
+
+app.post('/api/media/upload', (req: Request, res: Response) => {
+  const queryCategory = req.query.category === 'receipt' ? 'receipt' : 'chat';
+  const category = req.body?.category === 'receipt' ? 'receipt' : queryCategory;
+
+  const authHeader = req.headers.authorization;
+  let sessionUser: any = null;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    sessionUser = storage.getSession(authHeader.split(' ')[1]);
+  }
+  if (category === 'receipt' && !sessionUser) {
+    return res.status(401).json({ error: 'برای بارگذاری رسید پرداخت لطفاً وارد حساب کاربری خود شوید.' });
+  }
+
+  const fileName = sanitizeText(req.body?.fileName || 'upload.bin', 140) || 'upload.bin';
+  const rawInput = String(req.body?.dataUrl || req.body?.base64 || '').trim();
+  if (!rawInput) {
+    return res.status(400).json({ error: 'محتوای فایل خالی است.' });
+  }
+
+  let mimeType = String(req.body?.mimeType || 'application/octet-stream').split(';')[0].trim().toLowerCase();
+  let base64Str = rawInput;
+  const match = rawInput.match(/^data:([^;]+);base64,(.+)$/i);
+  if (match) {
+    mimeType = req.body?.mimeType ? mimeType : match[1].toLowerCase();
+    base64Str = match[2];
+  }
+
+  const classified = classifyAttachmentMime(mimeType, fileName);
+  if (!classified.allowed) {
+    return res.status(400).json({ error: 'فرمت فایل مجاز نیست.' });
+  }
+  if (category === 'receipt' && classified.type !== 'image') {
+    return res.status(400).json({ error: 'رسید پرداخت باید یک فایل تصویری معتبر باشد.' });
+  }
+
+  const buffer = Buffer.from(base64Str, 'base64');
+  if (classified.type === 'image' && buffer.length > 2 * 1024 * 1024) {
+    return res.status(413).json({ error: 'حجم تصویر فشرده‌شده نباید بیشتر از ۲ مگابایت باشد.' });
+  }
+  if (classified.type !== 'image' && buffer.length > 4.5 * 1024 * 1024) {
+    return res.status(413).json({ error: 'حداکثر حجم مجاز برای فایل‌های غیرتصویری ۴.۵ مگابایت است.' });
+  }
+
+  const fileId = `mf_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}`;
+  const filePath = path.join(LOCAL_MEDIA_DIR, `${fileId}.bin`);
+  const metaPath = path.join(LOCAL_MEDIA_DIR, `${fileId}.json`);
+  fs.writeFileSync(filePath, buffer);
+  fs.writeFileSync(
+    metaPath,
+    JSON.stringify({ fileId, fileName, mimeType, size: buffer.length, category, type: classified.type })
+  );
+
+  const mediaUrl = `/api/media/${fileId}`;
+  return res.status(201).json({
+    ok: true,
+    fileId,
+    mediaUrl,
+    size: buffer.length,
+    mimeType,
+    attachment: {
+      id: `att_${crypto.randomBytes(4).toString('hex')}`,
+      fileId,
+      url: mediaUrl,
+      type: classified.type,
+      name: fileName,
+      size: buffer.length,
+      mimeType,
+    },
+  });
+});
+
+app.get('/api/media/:fileId', (req: Request, res: Response) => {
+  const fileId = String(req.params.fileId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(fileId)) {
+    return res.status(400).json({ error: 'شناسه فایل نامعتبر است.' });
+  }
+  const filePath = path.join(LOCAL_MEDIA_DIR, `${fileId}.bin`);
+  const metaPath = path.join(LOCAL_MEDIA_DIR, `${fileId}.json`);
+  if (!fs.existsSync(filePath)) {
+    return res.status(404).json({ error: 'فایل مورد نظر یافت نشد.' });
+  }
+  let meta: { fileName?: string; mimeType?: string } = {};
+  try {
+    if (fs.existsSync(metaPath)) {
+      meta = JSON.parse(fs.readFileSync(metaPath, 'utf-8'));
+    }
+  } catch {
+    // ignore
+  }
+  const mimeType = meta.mimeType || 'application/octet-stream';
+  const isSafeInlineImage = ['image/webp', 'image/jpeg', 'image/jpg', 'image/png', 'image/gif'].includes(mimeType);
+  res.setHeader('Content-Type', mimeType);
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  res.setHeader('Content-Security-Policy', "default-src 'none'");
+  res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  const safeName = String(meta.fileName || 'file').replace(/[\r\n"\\]/g, '_');
+  res.setHeader('Content-Disposition', `${isSafeInlineImage ? 'inline' : 'attachment'}; filename="${safeName}"`);
+  return res.sendFile(filePath);
+});
+
+app.post('/api/payments/card-to-card', authMiddleware, (req: Request, res: Response) => {
+  const sessionUser = (req as any).user;
+  const userRec = storage.getUserById(sessionUser.userId);
+  if (!userRec) return res.status(401).json({ error: 'کاربر یافت نشد.' });
+
+  const purpose = req.body?.purpose;
+  if (!['coin_topup', 'order_payment', 'direct_payment'].includes(purpose)) {
+    return res.status(400).json({ error: 'نوع پرداخت انتخاب‌شده معتبر نیست.' });
+  }
+
+  const receiptFileId = sanitizeText(req.body?.receiptFileId || '', 128);
+  if (!/^[a-zA-Z0-9_-]{8,128}$/.test(receiptFileId)) {
+    return res.status(400).json({ error: 'بارگذاری تصویر رسید پرداخت الزامی است.' });
+  }
+
+  const settings = storage.getSettings();
+  let verifiedAmount = 0;
+  let packageId: string | undefined;
+  let coinsRequested: number | undefined;
+  let orderId: string | undefined;
+  let orderTrackingCode: string | undefined;
+
+  if (purpose === 'coin_topup') {
+    if (req.body?.packageId) {
+      const pkg = (settings.coinSystem.packages || []).find((p) => p.id === req.body.packageId && p.isActive !== false);
+      if (!pkg) return res.status(400).json({ error: 'بسته کوین انتخاب‌شده معتبر نیست.' });
+      packageId = pkg.id;
+      coinsRequested = pkg.coins;
+      verifiedAmount = pkg.priceToman;
+    } else {
+      const coins = Math.floor(Number(req.body?.coins || 0));
+      if (coins < 1) return res.status(400).json({ error: 'تعداد کوین نامعتبر است.' });
+      const matched = (settings.coinSystem.packages || []).find((p) => p.coins === coins && p.isActive !== false);
+      coinsRequested = coins;
+      verifiedAmount = matched ? matched.priceToman : coins * (settings.coinSystem.unitPriceToman || 500000);
+    }
+  } else if (purpose === 'order_payment') {
+    const targetOrderId = sanitizeText(req.body?.orderId || '', 80);
+    const ord = storage.getOrders().find((o) => o.id === targetOrderId);
+    if (!ord) return res.status(404).json({ error: 'سفارش مورد نظر یافت نشد.' });
+    if (userRec.role !== 'admin' && ord.userId && ord.userId !== userRec.id) {
+      return res.status(403).json({ error: 'دسترسی به این سفارش مجاز نیست.' });
+    }
+    orderId = ord.id;
+    orderTrackingCode = ord.trackingCode;
+    const reqAmt = Math.round(Number(req.body?.amountToman || 0));
+    verifiedAmount = reqAmt >= 10000 ? reqAmt : ord.calculatedPrice;
+  } else {
+    const directAmt = Math.round(Number(req.body?.amountToman || 0));
+    if (directAmt < 10000) return res.status(400).json({ error: 'مبلغ پرداخت مستقیم باید حداقل ۱۰,۰۰۰ تومان باشد.' });
+    verifiedAmount = directAmt;
+  }
+
+  const created = storage.createPaymentRequest({
+    userId: userRec.id,
+    username: userRec.username,
+    userFullName: userRec.fullName,
+    purpose,
+    amountToman: verifiedAmount,
+    packageId,
+    coinsRequested,
+    orderId,
+    orderTrackingCode,
+    cardLast4: sanitizeText(req.body?.cardLast4 || '', 10).replace(/\D/g, '').slice(0, 4) || undefined,
+    referenceCode: sanitizeText(req.body?.referenceCode || '', 60) || undefined,
+    note: sanitizeText(req.body?.note || '', 500) || undefined,
+    receiptFileId,
+    receiptUrl: `/api/media/${receiptFileId}`,
+    receiptMimeType: sanitizeText(req.body?.receiptMimeType || 'image/webp', 80),
+    receiptFileName: sanitizeText(req.body?.receiptFileName || 'receipt.webp', 140),
+  });
+
+  return res.status(201).json({
+    ok: true,
+    message: `رسید پرداخت شما با کد پیگیری ${created.trackingCode} ثبت شد و در صف بررسی مدیریت قرار گرفت.`,
+    payment: created,
+  });
+});
+
+app.get('/api/payments/history', authMiddleware, (req: Request, res: Response) => {
+  const sessionUser = (req as any).user;
+  const wantAll = req.query.all === 'true' && sessionUser.role === 'admin';
+  const payments = storage.getPaymentRequests(wantAll ? undefined : { userId: sessionUser.userId });
+  return res.json({ payments });
+});
+
+app.get('/api/admin/payments', adminMiddleware, (req: Request, res: Response) => {
+  const statusParam = req.query.status as 'pending' | 'approved' | 'rejected' | undefined;
+  const validStatus = statusParam && ['pending', 'approved', 'rejected'].includes(statusParam) ? statusParam : undefined;
+  const payments = storage.getPaymentRequests(validStatus ? { status: validStatus } : undefined);
+  return res.json({ payments });
+});
+
+app.post('/api/admin/payments/:id/resolve', adminMiddleware, (req: Request, res: Response) => {
+  const sessionUser = (req as any).user;
+  const action: 'approve' | 'reject' =
+    req.body?.action === 'approve' || req.body?.action === 'reject'
+      ? req.body.action
+      : req.body?.approve
+      ? 'approve'
+      : 'reject';
+  const adminNote = sanitizeText(req.body?.adminNote || '', 600);
+  const result = storage.resolvePaymentRequest(req.params.id, action, sessionUser.username, adminNote);
+  if (result.error) {
+    return res.status(400).json({ error: result.error });
+  }
+  return res.json({ ok: true, message: result.message, payment: result.payment });
+});
+
+// -----------------------------------------------------------------------------
 // اجرای بهینه در هر دو محیط Production (هاست رایگان / سرور واقعی) و Development
 // -----------------------------------------------------------------------------
 async function startServer() {
